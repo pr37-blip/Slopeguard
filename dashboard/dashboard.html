@@ -1,0 +1,1392 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SlopeGuard — Monitor de Encosta</title>
+<style>
+  @property --tone{ syntax:'<color>'; inherits:true; initial-value:#7a978a; }
+  :root{
+    --bg:#eef8f3; --panel:#fff; --line:#cfe6da; --ink:#0f2e22; --muted:#587a6a; --forest:#0e3b2c; --mint:#7fe3bd;
+    --safe:#2fbf8a; --warning:#f2b01e; --danger:#e5484d; --neutral:#7a978a; --agua:#2c7fb8;
+    --font:'Segoe UI',Roboto,'Helvetica Neue',Arial,system-ui,sans-serif;
+    --mono:'Cascadia Mono',Consolas,'SF Mono',ui-monospace,monospace;
+    --gap:clamp(8px,1.4vh,14px);
+  }
+  *{ box-sizing:border-box; margin:0; padding:0; }
+  html,body{ height:100%; }
+  body{ color:var(--ink); font-family:var(--font); overflow:hidden; -webkit-font-smoothing:antialiased; font-variant-numeric:tabular-nums;
+    background:linear-gradient(rgba(15,46,34,.045) 1px,transparent 1px) 0 0/34px 34px,linear-gradient(90deg,rgba(15,46,34,.045) 1px,transparent 1px) 0 0/34px 34px,var(--bg); }
+  .app{ height:100vh; display:flex; flex-direction:column; padding:clamp(8px,1.4vh,16px) 22px 8px; gap:var(--gap); }
+
+  /* ---------- topo ---------- */
+  .topbar{ display:flex; align-items:center; justify-content:space-between; gap:14px; }
+  .brand{ display:flex; align-items:center; gap:14px; min-width:0; }
+  .logo{ flex:none; width:46px; height:46px; border-radius:13px; background:var(--forest); color:var(--mint); display:grid; place-items:center; }
+  h1{ font-size:28px; font-weight:800; line-height:1; color:var(--forest); }
+  .brand p{ font-size:14px; color:var(--muted); margin-top:4px; }
+  .actions{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; justify-content:flex-end; }
+  .conn{ display:flex; align-items:center; gap:8px; font-size:14px; font-weight:600; color:var(--muted); white-space:nowrap; }
+  .conn i{ width:10px; height:10px; border-radius:50%; background:#a9c2b6; }
+  .conn .on{ display:none; }
+  html[data-on="1"] .conn .on{ display:inline; color:var(--safe); }
+  html[data-on="1"] .conn .off{ display:none; }
+  html[data-on="1"] .conn i{ background:var(--safe); box-shadow:0 0 0 0 rgba(47,191,138,.6); animation:vivo 2s infinite; }
+  @keyframes vivo{ 70%{ box-shadow:0 0 0 7px rgba(47,191,138,0); } 100%{ box-shadow:0 0 0 0 rgba(47,191,138,0); } }
+  .modo{ display:none; font-size:12.5px; font-weight:700; border-radius:8px; padding:5px 10px; white-space:nowrap; background:#e3f1ea; color:var(--forest); border:1px solid var(--line); }
+  .modo.visivel{ display:inline-block; }
+  .modo[data-modo="dados"],.modo[data-modo="coleta"],.modo[data-modo="regra"]{ background:#fff4d6; color:#6b4d00; border-color:#f2d58a; }
+  .modo[data-modo="sim"]{ background:var(--warning); color:#2a1f00; border-color:var(--warning); animation:pisca 1.6s ease-in-out infinite; }
+  @keyframes pisca{ 50%{ opacity:.55; } }
+  .btn{ border-radius:10px; padding:10px 16px; font:700 14px var(--font); cursor:pointer; border:2px solid var(--forest); background:transparent; color:var(--forest); transition:background .15s,color .15s; white-space:nowrap; }
+  .btn:hover,.btn[aria-pressed="true"]{ background:var(--forest); color:#fff; }
+  .btn-connect{ background:var(--forest); color:#fff; }
+  .btn-connect:hover{ background:#165a43; }
+  .btn-icone{ padding:10px 12px; }
+  .btn:focus-visible,.btn-motor:focus-visible,.btn-mini:focus-visible{ outline:3px solid #2b8a6a; outline-offset:2px; }
+
+  /* ---------- grade principal ---------- */
+  .main{ flex:1; min-height:0; display:grid; grid-template-columns:1.05fr 1fr 1fr; gap:var(--gap); }
+  .col{ display:grid; gap:var(--gap); min-height:0; }
+  .col1{ grid-template-rows:minmax(0,1fr); }
+  .col2{ grid-template-rows:minmax(0,1.45fr) minmax(0,1fr); }
+  .col3{ grid-template-rows:minmax(0,1.2fr) minmax(0,1fr) auto; }
+  .tile{ background:var(--panel); border:1px solid var(--line); border-radius:18px; padding:clamp(8px,1.5vh,16px) clamp(12px,1.2vw,20px); min-height:0; display:flex; flex-direction:column; overflow:hidden; }
+  .tile h3{ font-size:18px; font-weight:700; color:var(--forest); }
+  .tile .sub{ font-size:13px; color:var(--muted); margin-top:2px; }
+  .tile-top{ display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
+
+  /* ---------- risco (medidor) ---------- */
+  .status-banner{ --tone:var(--neutral); --ang:-85deg; position:relative; border:1px solid color-mix(in srgb,var(--tone) 50%,var(--line)); border-top:8px solid var(--tone);
+    background:color-mix(in srgb,var(--tone) 9%,#fff); justify-content:space-between; gap:clamp(4px,1vh,10px); padding:clamp(10px,2vh,22px) clamp(14px,1.5vw,26px);
+    transition:--tone .7s ease,background .7s,border-color .7s; }
+  .status-banner[data-risco="baixo"]{ --tone:var(--safe); }
+  .status-banner.warning,.status-banner[data-risco="medio"]{ --tone:var(--warning); }
+  .status-banner.danger,.status-banner[data-risco="alto"]{ --tone:var(--danger); }
+  .status-banner.pulso::before{ content:''; position:absolute; inset:0; background:var(--tone); opacity:0; animation:pulso .9s ease-out; pointer-events:none; }
+  @keyframes pulso{ 0%{ opacity:.35; } 100%{ opacity:0; } }
+  .gauge-wrap{ flex:1; min-height:0; container-type:size; display:grid; place-items:center; overflow:hidden; }
+  .gauge-in{ position:relative; width:min(100cqw,calc(100cqh * 1.714)); aspect-ratio:300/175; }
+  .gauge-in svg{ position:relative; display:block; width:100%; }
+  .agulha{ transform-box:view-box; transform-origin:150px 150px; transform:rotate(var(--ang)); transition:transform 1s cubic-bezier(.34,1.45,.5,1); }
+  html:not([data-on="1"]) .agulha{ animation:varre 3.6s ease-in-out infinite alternate; transition:none; }
+  @keyframes varre{ from{ transform:rotate(-70deg); } to{ transform:rotate(70deg); } }
+  .treme{ transform-box:view-box; transform-origin:150px 150px; }
+  html[data-vibrando="1"] .treme{ animation:treme .11s linear infinite alternate; }
+  @keyframes treme{ from{ transform:rotate(calc(var(--vib,0) * -4deg)); } to{ transform:rotate(calc(var(--vib,0) * 4deg)); } }
+  .ondas i{ position:absolute; left:50%; top:85.7%; width:90px; height:90px; margin:-45px 0 0 -45px; border-radius:50%; border:2px solid var(--tone); opacity:0; }
+  html[data-on="1"] .ondas i{ animation:onda calc(2.4s - var(--vib,0) * 1.5s) ease-out infinite; }
+  .ondas i:nth-child(2){ animation-delay:-.8s; }
+  .ondas i:nth-child(3){ animation-delay:-1.6s; }
+  @keyframes onda{ 0%{ transform:scale(.5); opacity:calc(var(--vib,0) * .6); } 100%{ transform:scale(5); opacity:0; } }
+  .hero-main{ display:flex; align-items:center; justify-content:center; gap:16px; }
+  .badge{ font-size:clamp(24px,4vh,38px); }
+  .label{ font-size:clamp(26px,5.2vh,50px); font-weight:800; line-height:1; color:var(--forest); text-align:center; }
+  .desc{ text-align:center; font-size:clamp(13px,2vh,18px); line-height:1.3; color:#2c4d3f; max-width:46ch; margin:0 auto; }
+  .escala{ display:flex; justify-content:center; gap:12px; }
+  .escala span{ display:flex; align-items:center; gap:8px; padding:4px 14px; border-radius:999px; font-size:clamp(12px,1.8vh,14px); font-weight:600; color:var(--muted); border:1.5px solid var(--line); background:#fff; transition:all .3s; }
+  .escala i{ width:12px; height:12px; border-radius:50%; }
+  .escala span:nth-child(1) i{ background:var(--safe); }
+  .escala span:nth-child(2) i{ background:var(--warning); }
+  .escala span:nth-child(3) i{ background:var(--danger); }
+  .escala span.on{ color:var(--forest); font-weight:800; border-color:var(--tone); background:color-mix(in srgb,var(--tone) 16%,#fff); }
+  .prevchip{ display:flex; flex-direction:column; gap:2px; border-radius:12px; padding:clamp(6px,1.2vh,11px) 14px; background:rgba(15,46,34,.07); border:1px solid var(--line); }
+  .prev-main{ display:flex; gap:10px; align-items:baseline; font-size:clamp(14px,2.3vh,19px); font-weight:700; }
+  .prev-main b{ color:var(--forest); }
+  .prev-sub{ font-size:12.5px; color:var(--muted); }
+
+  /* ---------- encosta ao vivo ---------- */
+  .nivel-atual{ font:700 13px var(--mono); color:var(--muted); background:#f1f8f4; border:1px solid var(--line); border-radius:8px; padding:4px 9px; white-space:nowrap; }
+  .cena{ flex:1; min-height:40px; position:relative; margin-top:clamp(4px,1vh,8px); border-radius:12px; overflow:hidden; background:linear-gradient(#f4fbf8,#e2f2e9); transition:background 1s; }
+  html[data-chuva="1"] .cena{ background:linear-gradient(#d9e3ea,#e6eee9); }
+  .cena svg{ position:absolute; inset:0; width:100%; height:100%; }
+  html[data-on="1"][data-vibrando="1"] #solo{ animation:treme-solo .09s linear infinite alternate; }
+  @keyframes treme-solo{ from{ transform:translate(calc(var(--vib,0) * -1.5px),calc(var(--vib,0) * .7px)); } to{ transform:translate(calc(var(--vib,0) * 1.5px),calc(var(--vib,0) * -.7px)); } }
+  #terra{ transition:fill 1s; }
+  #agua{ transition:transform 1.2s ease; }
+  #superficie{ transition:stroke 1s; }
+  html[data-zona="saturado"] #superficie{ stroke:#3a7fb5; }
+  #fenda{ stroke-dasharray:32; stroke-dashoffset:32; transition:stroke-dashoffset .9s ease,stroke-width .6s; }
+  html[data-risco="medio"] #fenda,html[data-risco="alto"] #fenda{ stroke-dashoffset:0; }
+  html[data-risco="alto"] #fenda{ stroke-width:2.8; }
+  .pedra{ opacity:0; transform-box:fill-box; transform-origin:center; }
+  html[data-risco="alto"] .pedra{ animation:rola 2.8s linear infinite; }
+  html[data-risco="alto"] .pedra:nth-of-type(2){ animation-delay:-.95s; }
+  html[data-risco="alto"] .pedra:nth-of-type(3){ animation-delay:-1.9s; }
+  @keyframes rola{ 0%{ opacity:0; transform:translate(0,0) rotate(0); } 8%{ opacity:1; } 88%{ opacity:1; } 100%{ opacity:0; transform:translate(165px,75px) rotate(560deg); } }
+  #casa{ transform-box:fill-box; transform-origin:50% 100%; transition:transform .8s; }
+  html[data-risco="alto"] #casa{ animation:balanca 1.4s ease-in-out infinite; }
+  @keyframes balanca{ 50%{ transform:rotate(-2.5deg); } }
+  #nuvens{ opacity:0; transition:opacity 1s; }
+  html[data-chuva="1"] #nuvens{ opacity:1; }
+  .sinal{ opacity:0; transform-box:fill-box; transform-origin:50% 100%; }
+  html[data-on="1"] .sinal{ animation:sinal 1.8s ease-out infinite; }
+  html[data-on="1"] .sinal + .sinal{ animation-delay:.6s; }
+  @keyframes sinal{ 0%{ opacity:.9; transform:scale(.4); } 100%{ opacity:0; transform:scale(1.4); } }
+  .reg-linha{ display:grid; grid-template-columns:1fr auto; align-items:center; gap:12px; margin-top:8px; }
+  .reg-linha[hidden]{ display:none; }
+  #regulador{ -webkit-appearance:none; appearance:none; width:100%; height:16px; border-radius:999px; background:linear-gradient(90deg,#2fbf8a,#f2b01e 55%,#e5484d); cursor:pointer; }
+  #regulador::-webkit-slider-thumb{ -webkit-appearance:none; width:28px; height:28px; border-radius:50%; background:#fff; border:5px solid var(--forest); cursor:grab; }
+  #regulador::-moz-range-thumb{ width:20px; height:20px; border-radius:50%; background:#fff; border:5px solid var(--forest); cursor:grab; }
+  #regulador:disabled{ opacity:.4; cursor:not-allowed; }
+  .motor-buttons{ display:grid; grid-template-columns:repeat(3,1fr); gap:clamp(8px,1vw,12px); margin-top:clamp(6px,1.2vh,10px); height:clamp(54px,11vh,104px); }
+  .btn-motor{ position:relative; height:100%; background:#f4fbf7; color:var(--forest); border:2px solid var(--line); border-radius:16px; padding:4px 6px; font:800 clamp(17px,2.9vh,28px) var(--font); cursor:pointer; transition:background .2s,border-color .2s,color .2s,transform .1s; }
+  .btn-motor small{ display:block; font:500 clamp(11.5px,1.7vh,15px) var(--font); color:var(--muted); margin-top:2px; }
+  .btn-motor kbd{ position:absolute; top:6px; right:8px; font:600 11px var(--font); color:var(--muted); border:1px solid var(--line); border-radius:5px; padding:0 5px; background:#fff; }
+  .btn-motor:hover:not(:disabled){ border-color:#8fc4ac; }
+  .btn-motor:active:not(:disabled){ transform:scale(.97); }
+  .btn-motor:disabled{ opacity:.45; cursor:not-allowed; }
+  .btn-motor.ativo{ color:#fff; }
+  .btn-motor.ativo small{ color:rgba(255,255,255,.88); }
+  .btn-motor.ativo[data-nivel="0"]{ background:var(--safe); border-color:var(--safe); }
+  .btn-motor.ativo[data-nivel="1"]{ background:var(--warning); border-color:var(--warning); color:#2a1f00; }
+  .btn-motor.ativo[data-nivel="1"] small{ color:rgba(42,31,0,.75); }
+  .btn-motor.ativo[data-nivel="2"]{ background:var(--danger); border-color:var(--danger); }
+  .btn-motor.esperando::after{ content:''; position:absolute; left:14px; right:14px; bottom:6px; height:3px; border-radius:2px; background:currentColor; opacity:.5; animation:espera 1s ease-in-out infinite; }
+  @keyframes espera{ 50%{ opacity:.1; } }
+  .motor-status{ margin-top:6px; font-size:12.5px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+  /* ---------- IA ---------- */
+  .barras{ flex:1; min-height:0; display:flex; flex-direction:column; justify-content:space-evenly; }
+  .barra{ display:grid; grid-template-columns:62px 1fr 48px; align-items:center; gap:10px; font-size:15px; font-weight:600; color:var(--muted); }
+  .trilho{ height:clamp(12px,2vh,20px); border-radius:10px; background:#e4f1ea; overflow:hidden; }
+  .trilho i{ display:block; height:100%; width:0; border-radius:10px; transition:width .35s ease; }
+  .barra[data-c="baixo"] i{ background:var(--safe); }
+  .barra[data-c="medio"] i{ background:var(--warning); }
+  .barra[data-c="alto"] i{ background:var(--danger); }
+  .barra b{ font:700 15px var(--mono); text-align:right; color:var(--ink); }
+  .barra.top{ color:var(--forest); font-weight:800; }
+  .hist{ display:grid; grid-template-columns:repeat(60,1fr); gap:1px; height:clamp(10px,1.8vh,16px); border-radius:4px; overflow:hidden; }
+  .hist i{ background:#e4ede8; }
+  .hist i[data-r="baixo"]{ background:var(--safe); }
+  .hist i[data-r="medio"]{ background:var(--warning); }
+  .hist i[data-r="alto"]{ background:var(--danger); }
+  .hist-legenda{ display:flex; justify-content:space-between; font-size:11.5px; color:var(--muted); margin-top:3px; }
+
+  /* ---------- sensores e clima ---------- */
+  .metric-row{ display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
+  .card-value{ font:700 clamp(28px,5.2vh,52px)/.95 var(--mono); color:var(--forest); text-align:right; white-space:nowrap; }
+  #humidityCard .card-value{ font-size:clamp(32px,6vh,60px); }
+  .card-value .unit{ font:600 .32em var(--font); color:var(--muted); margin-left:6px; }
+  .card-extra{ display:block; font:600 12px var(--mono); color:var(--muted); margin-top:4px; text-align:right; }
+  .chart-holder{ position:relative; flex:1; min-height:30px; margin-top:6px; }
+  .chart-holder canvas{ position:absolute; inset:0; width:100%; height:100%; }
+  .vazio{ position:absolute; inset:0; z-index:2; display:grid; place-items:center; text-align:center; padding:8px; font-size:14px; color:var(--muted); background:#f1f8f4; border-radius:10px; }
+  html[data-on="1"] .vazio{ display:none; }
+  .zonas{ display:flex; gap:6px; margin-top:6px; }
+  .zonas span{ padding:3px 11px; border-radius:999px; font-size:12px; font-weight:700; color:var(--muted); border:1.5px solid var(--line); transition:all .3s; }
+  .zonas span.on{ color:#fff; }
+  .zonas span.on[data-z="seco"]{ background:#b8923a; border-color:#b8923a; }
+  .zonas span.on[data-z="umido"]{ background:#1b9aaa; border-color:#1b9aaa; }
+  .zonas span.on[data-z="saturado"]{ background:#1c5fa8; border-color:#1c5fa8; }
+  .weather-values{ display:flex; align-items:center; flex-wrap:wrap; gap:6px 20px; margin-top:4px; }
+  .weather-value{ font:700 clamp(22px,4vh,36px)/1 var(--mono); color:var(--forest); }
+  .weather-unit{ display:block; font-size:12.5px; color:var(--muted); margin-top:4px; }
+  .card-pill{ margin-left:auto; padding:5px 12px; border-radius:999px; font-size:13px; font-weight:700; background:#dff5ea; color:#17795a; white-space:nowrap; }
+  .card-pill.alert{ background:#fde3e4; color:#b82c31; }
+  .card-pill.demo{ background:#fff1c9; color:#6b4d00; }
+  .card-pill.off{ background:#eceff1; color:#55626b; }
+  .btn-mini{ border:1.5px solid var(--line); background:#fff; color:var(--forest); border-radius:8px; font:600 12px var(--font); padding:3px 9px; cursor:pointer; }
+  .btn-mini:hover{ border-color:#8fc4ac; }
+  .btn-mini[aria-pressed="true"]{ background:#fff1c9; border-color:#f2d58a; color:#6b4d00; }
+
+  /* ---------- rodapé ---------- */
+  .pipeline{ display:flex; align-items:stretch; gap:10px; }
+  .passo{ position:relative; flex:1; display:flex; align-items:center; gap:12px; border:1.5px solid var(--line); border-radius:16px; padding:clamp(5px,1vh,9px) 12px; background:#f6fcf9; }
+  .passo .ico{ font-size:26px; }
+  .passo h4{ font-size:15px; color:var(--forest); }
+  .passo p{ font-size:12.5px; line-height:1.4; color:#35574a; }
+  .passo .st{ position:absolute; top:50%; right:14px; transform:translateY(-50%); width:12px; height:12px; border-radius:50%; background:#c4d8cd; transition:background .4s; }
+  html[data-on="1"] .s1 .st,html[data-ia="1"] .s2 .st,html[data-risco="medio"] .s3 .st,html[data-risco="alto"] .s3 .st,html[data-chuva="1"] .s3 .st{ background:var(--safe); }
+  html[data-on="1"] .s1,html[data-ia="1"] .s2{ border-color:#8fd3b6; }
+  .notas{ display:flex; flex-direction:column; justify-content:center; gap:2px; min-width:200px; font-size:12.5px; color:var(--muted); text-align:right; }
+  #saudeSensor.ruim{ color:#b82c31; font-weight:700; }
+
+  /* ---------- efeitos de tela ---------- */
+  .chuva{ position:fixed; inset:0; pointer-events:none; opacity:0; transition:opacity .8s; z-index:40; overflow:hidden; }
+  html[data-chuva="1"] .chuva{ opacity:1; }
+  .chuva i{ position:absolute; top:-60px; width:2px; height:46px; background:linear-gradient(transparent,rgba(44,127,184,.5)); animation:cai linear infinite; }
+  @keyframes cai{ to{ transform:translateY(115vh); } }
+  html[data-tremor="1"] .app{ animation:tremor .28s linear infinite; will-change:transform; }
+  @keyframes tremor{ 0%{ transform:translate(0,0); } 25%{ transform:translate(-1.5px,1px); } 50%{ transform:translate(1px,-1.5px); } 75%{ transform:translate(-1px,-1px); } 100%{ transform:translate(0,0); } }
+  html[data-risco="alto"] body::after{ content:''; position:fixed; inset:0; border:6px solid var(--danger); pointer-events:none; z-index:50; animation:borda 1s ease-in-out infinite; }
+  @keyframes borda{ 50%{ opacity:.25; } }
+  .toasts{ position:fixed; top:14px; left:50%; transform:translateX(-50%); z-index:60; display:flex; flex-direction:column; align-items:center; gap:8px; pointer-events:none; }
+  .toast{ background:var(--forest); color:#fff; font-size:14.5px; font-weight:600; padding:10px 18px; border-radius:12px; box-shadow:0 8px 24px rgba(15,46,34,.25); animation:entra .25s ease-out; max-width:min(90vw,640px); }
+  .toast.erro{ background:#b82c31; }
+  .toast.alerta{ background:#f2b01e; color:#2a1f00; }
+  .toast.sai{ opacity:0; transform:translateY(-8px); transition:all .3s; }
+  @keyframes entra{ from{ opacity:0; transform:translateY(-10px); } }
+
+  /* ---------- painel de ajustes ---------- */
+  dialog{ margin:auto; border:none; border-radius:18px; padding:0; width:min(760px,94vw); max-height:90vh; color:var(--ink); box-shadow:0 20px 60px rgba(15,46,34,.35); }
+  dialog::backdrop{ background:rgba(15,46,34,.45); }
+  .painel{ display:grid; gap:16px; padding:20px 22px; overflow:auto; max-height:90vh; }
+  .painel header{ display:flex; justify-content:space-between; align-items:center; }
+  .painel h2{ font-size:20px; color:var(--forest); }
+  .painel section{ border:1px solid var(--line); border-radius:14px; padding:14px 16px; display:grid; gap:10px; }
+  .painel h4{ font-size:16px; color:var(--forest); }
+  .painel p{ font-size:13.5px; color:var(--muted); line-height:1.4; }
+  .cal-grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+  .cal-grid div{ background:#f4fbf7; border-radius:10px; padding:8px 12px; }
+  .cal-grid span{ display:block; font-size:12px; color:var(--muted); }
+  .cal-grid b{ font:700 24px var(--mono); color:var(--forest); }
+  .linha-botoes{ display:flex; gap:8px; flex-wrap:wrap; }
+  .console{ background:#0f2e22; color:#cfeee0; font:12.5px/1.45 var(--mono); border-radius:10px; padding:10px 12px; height:190px; overflow:auto; white-space:pre-wrap; }
+  .console .pc{ color:#7fe3bd; }
+  .console .erro{ color:#ff9a9d; }
+  .envio{ display:flex; gap:8px; }
+  .envio input{ flex:1; font:600 14px var(--mono); padding:8px 10px; border:1.5px solid var(--line); border-radius:8px; }
+
+  @media (max-height:760px){
+    .tile .sub,.btn-motor small,.passo p,.brand p{ display:none; }
+    .passo .ico{ font-size:20px; }
+    .notas{ font-size:11px; min-width:160px; }
+    h1{ font-size:22px; }
+    .logo{ width:36px; height:36px; }
+    .btn{ padding:8px 12px; }
+  }
+  @media (max-height:690px){ .prev-sub,.hist-legenda{ display:none; } }
+  @media (max-width:900px){
+    body{ overflow:auto; }
+    .app{ height:auto; min-height:100vh; }
+    .main{ display:flex; flex-direction:column; }
+    .cena{ min-height:180px; }
+    .chart-holder{ min-height:140px; }
+    .gauge-wrap{ min-height:220px; }
+    .pipeline{ flex-direction:column; }
+  }
+  @media (prefers-reduced-motion:reduce){ *,*::before,*::after{ animation:none !important; transition:none !important; } }
+</style>
+</head>
+<body>
+<div class="chuva" id="chuva" aria-hidden="true"></div>
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo"><svg width="28" height="28" viewBox="0 0 24 24"><path d="M2 20 9 8l4 5 3-4 6 11Z" fill="currentColor"/></svg></div>
+      <div><h1>SlopeGuard</h1><p>Monitoramento preditivo de encostas com TinyML no ESP32</p></div>
+    </div>
+    <div class="actions">
+      <span class="modo" id="modoTag"></span>
+      <div class="conn"><i></i><span class="on">Ao vivo</span><span class="off">Desconectado</span></div>
+      <button class="btn" id="btnSim" aria-pressed="false">Simulação</button>
+      <button class="btn btn-icone" id="btnSom" aria-pressed="false" title="Alarme sonoro (tecla S)">🔇 Som</button>
+      <button class="btn btn-icone" id="btnAjustes" title="Calibração e console do ESP32 (tecla A)">⚙ Ajustes</button>
+      <button class="btn" id="btnTela">Tela cheia (F)</button>
+      <button class="btn btn-connect" id="btnConnect">🔗 Conectar ESP32</button>
+    </div>
+  </header>
+
+  <main class="main">
+    <section class="col col1">
+      <div class="tile status-banner" id="statusBanner">
+        <div class="gauge-wrap"><div class="gauge-in">
+          <div class="ondas"><i></i><i></i><i></i></div>
+          <svg viewBox="0 0 300 175" aria-hidden="true">
+            <g fill="none" stroke-width="24">
+              <path d="M30 150A120 120 0 0 1 90 46.08" stroke="#2fbf8a"/><path d="M90 46.08A120 120 0 0 1 210 46.08" stroke="#f2b01e"/><path d="M210 46.08A120 120 0 0 1 270 150" stroke="#e5484d"/>
+            </g>
+            <g class="agulha"><g class="treme"><path d="M145 150 150 44 155 150Z" fill="#0f2e22"/></g></g>
+            <circle cx="150" cy="150" r="10" fill="#0f2e22"/><circle cx="150" cy="150" r="4" fill="#7fe3bd"/>
+          </svg>
+        </div></div>
+        <div class="hero-main"><div class="badge" id="statusIcon">📡</div><div class="label" id="statusLabel" aria-live="polite">Aguardando conexão</div></div>
+        <div class="desc" id="statusDesc">Clique em Conectar ESP32 e escolha a porta USB ou a do Bluetooth.</div>
+        <div class="escala" aria-label="Escala de risco"><span data-r="baixo"><i></i>Baixo</span><span data-r="medio"><i></i>Médio</span><span data-r="alto"><i></i>Alto</span></div>
+        <div class="prevchip">
+          <div class="prev-main"><b>Previsão</b><span id="previsaoTempo">Aguardando dados</span></div>
+          <div class="prev-sub" id="tendenciaUmidade">Tendência da umidade: aguardando</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="col col2">
+      <div class="tile">
+        <div class="tile-top">
+          <div><h3>Encosta ao vivo</h3><div class="sub">Reage à vibração, à água no solo e ao risco</div></div>
+          <span class="nivel-atual" id="nivelAtual">PWM --</span>
+        </div>
+        <div class="cena">
+          <svg viewBox="0 0 400 170" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+            <defs><clipPath id="clipSolo"><path d="M0 50H120L330 146H400V158H320L110 78H0Z"/></clipPath></defs>
+            <g id="nuvens" fill="#b9c8d2">
+              <ellipse cx="70" cy="16" rx="30" ry="10"/><ellipse cx="92" cy="12" rx="20" ry="10"/>
+              <ellipse cx="250" cy="20" rx="34" ry="10"/><ellipse cx="276" cy="15" rx="22" ry="10"/>
+              <g stroke="#7aa7c7" stroke-width="1.6" stroke-linecap="round">
+                <path d="M60 30l-3 8M76 30l-3 8M92 30l-3 8M240 34l-3 8M256 34l-3 8M272 34l-3 8"/>
+              </g>
+            </g>
+            <rect x="300" y="158" width="100" height="12" fill="#b9cbbf"/>
+            <path d="M0 170V78H110L320 158H400V170Z" fill="#a9b5ae"/>
+            <path d="M0 96H60M0 120H120L170 140M150 104L210 130" stroke="#96a39b" stroke-width="1.2" fill="none"/>
+            <g id="solo">
+              <path id="terra" d="M0 50H120L330 146H400V158H320L110 78H0Z" fill="#c8a067"/>
+              <rect id="agua" x="0" y="170" width="400" height="130" fill="#3b8fd0" opacity=".45" clip-path="url(#clipSolo)"/>
+              <path id="superficie" d="M0 50H120L330 146H400" fill="none" stroke="#5f9a46" stroke-width="3" stroke-linejoin="round"/>
+              <path id="fenda" d="M126 50L131 58L127 64L133 73" fill="none" stroke="#3b2614" stroke-width="1.6" stroke-linecap="round"/>
+              <g fill="#4f7a3a">
+                <path d="M14 50V36" stroke="#6b4a2b" stroke-width="3"/><circle cx="14" cy="31" r="9"/>
+                <path d="M104 50V40" stroke="#6b4a2b" stroke-width="2.5"/><circle cx="104" cy="36" r="7"/>
+                <path d="M232 97V85" stroke="#6b4a2b" stroke-width="2.5"/><circle cx="232" cy="81" r="7"/>
+              </g>
+              <g id="casa">
+                <rect x="62" y="34" width="26" height="16" fill="#f7f2e8" stroke="#0e3b2c" stroke-width="1.2"/>
+                <path d="M58 35L75 22L92 35Z" fill="#c45a3c"/>
+                <rect x="72" y="41" width="6" height="9" fill="#0e3b2c"/>
+              </g>
+              <g id="sensor">
+                <rect x="199" y="93" width="10" height="13" rx="2" fill="#0e3b2c"/>
+                <path class="sinal" d="M197 89q7-6 14 0" fill="none" stroke="#0e3b2c" stroke-width="1.3"/>
+                <path class="sinal" d="M197 89q7-6 14 0" fill="none" stroke="#0e3b2c" stroke-width="1.3"/>
+              </g>
+            </g>
+            <polygon class="pedra" points="136,55 138,51 143,51 145,55 142,59 137,58" fill="#6d5a48"/>
+            <polygon class="pedra" points="140,57 142,54 146,54 147,57 145,60 141,60" fill="#7d6955"/>
+            <polygon class="pedra" points="132,53 134,50 138,50 139,53 137,56 133,56" fill="#5e4c3c"/>
+            <g>
+              <rect x="354" y="131" width="22" height="15" fill="#f7f2e8" stroke="#0e3b2c" stroke-width="1.2"/>
+              <path d="M350 132L365 121L380 132Z" fill="#c45a3c"/>
+              <rect x="362" y="138" width="5" height="8" fill="#0e3b2c"/>
+            </g>
+          </svg>
+        </div>
+        <div class="reg-linha" id="regLinha" hidden>
+          <input type="range" id="regulador" min="0" max="140" value="0" disabled aria-label="Força do motor (PWM)">
+          <span class="nivel-atual" id="regValor">0</span>
+        </div>
+        <div class="motor-buttons">
+          <button class="btn-motor" data-nivel="0" disabled><kbd>0</kbd>Baixa<small>solo parado</small></button>
+          <button class="btn-motor" data-nivel="1" disabled><kbd>1</kbd>Média<small>vibração leve</small></button>
+          <button class="btn-motor" data-nivel="2" disabled><kbd>2</kbd>Alta<small>vibração forte</small></button>
+        </div>
+        <div class="motor-status" id="motorStatus">Conecte ao ESP32 para controlar a vibração.</div>
+      </div>
+      <div class="tile">
+        <h3 id="tituloIA">O que a IA está pensando</h3>
+        <div class="sub">Probabilidade de cada classe, calculada dentro do ESP32</div>
+        <div class="barras">
+          <div class="barra" data-c="baixo"><span>Baixo</span><div class="trilho"><i></i></div><b>--</b></div>
+          <div class="barra" data-c="medio"><span>Médio</span><div class="trilho"><i></i></div><b>--</b></div>
+          <div class="barra" data-c="alto"><span>Alto</span><div class="trilho"><i></i></div><b>--</b></div>
+        </div>
+        <div class="hist" id="histRisco" aria-label="Histórico do risco no último minuto"></div>
+        <div class="hist-legenda"><span>1 min atrás</span><span>Histórico do risco</span><span>agora</span></div>
+      </div>
+    </section>
+
+    <section class="col col3">
+      <div class="tile" id="humidityCard">
+        <div class="metric-row">
+          <div><h3>Umidade do solo</h3><div class="sub">Principal gatilho dos deslizamentos</div>
+            <div class="zonas"><span data-z="seco">Seco</span><span data-z="umido">Úmido</span><span data-z="saturado">Saturado</span></div></div>
+          <div><div class="card-value"><span id="humidityValue">--</span><span class="unit">%</span></div><span class="card-extra" id="humidityRaw">ADC --</span></div>
+        </div>
+        <div class="chart-holder"><canvas id="humidityChart"></canvas><div class="vazio">Conecte o ESP32 para ver os dados</div></div>
+      </div>
+      <div class="tile" id="vibrationCard">
+        <div class="metric-row"><div><h3>Vibração do solo</h3><div class="sub">Último minuto, escala logarítmica</div></div>
+          <div class="card-value"><span id="vibrationValue">--</span><span class="unit">mg</span></div></div>
+        <div class="chart-holder"><canvas id="vibrationChart"></canvas><div class="vazio">Conecte o ESP32 para ver os dados</div></div>
+      </div>
+      <div class="tile">
+        <div class="tile-top"><h3>Previsão de chuva</h3><button class="btn-mini" id="btnChuvaDemo" aria-pressed="false" title="Tecla C">Simular chuva forte</button></div>
+        <div class="sub" id="weatherLocationLabel">Carregando a previsão</div>
+        <div class="weather-values">
+          <div><span class="weather-value" id="weatherPrecipMm">--</span><span class="weather-unit">mm/h agora</span></div>
+          <div><span class="weather-value" id="weatherPrevMm">--</span><span class="weather-unit">mm na próxima hora</span></div>
+          <div><span class="weather-value" id="weatherPrecipProb">--</span><span class="weather-unit">% de chance</span></div>
+          <div class="card-pill off" id="weatherTag">Carregando</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="pipeline">
+    <div class="passo s1"><span class="st"></span><span class="ico">📡</span><div><h4>1. Sensores na maquete</h4><p>Vibração (MPU6050) e umidade</p></div></div>
+    <div class="passo s2"><span class="st"></span><span class="ico">🧠</span><div><h4>2. IA dentro do ESP32</h4><p>TinyML classifica o risco, sem internet</p></div></div>
+    <div class="passo s3"><span class="st"></span><span class="ico">🚨</span><div><h4>3. Alerta e previsão</h4><p>Cruza com a chuva e estima o tempo</p></div></div>
+    <div class="notas"><span id="lastAlertNote">Nenhum alerta ainda.</span><span id="ultimaAtualizacao">Aguardando dados</span><span id="saudeSensor">Sensor: --</span></div>
+  </div>
+</div>
+
+<dialog id="painel">
+  <div class="painel">
+    <header><h2>Ajustes</h2><button class="btn btn-icone" id="btnFecharPainel">Fechar (Esc)</button></header>
+    <section>
+      <h4>Calibração da umidade</h4>
+      <p>Enterre o sensor até a marca na terra seca, espere 10 s e toque em Usar como seco. Repita na terra encharcada com Usar como molhado. Fica salvo neste navegador.</p>
+      <div class="cal-grid">
+        <div><span>Leitura agora (ADC)</span><b id="calAgora">--</b></div>
+        <div><span>Seco (0%)</span><b id="calSeco">--</b></div>
+        <div><span>Molhado (100%)</span><b id="calMolhado">--</b></div>
+      </div>
+      <div class="linha-botoes">
+        <button class="btn" id="btnCalSeco">Usar como seco</button>
+        <button class="btn" id="btnCalMolhado">Usar como molhado</button>
+        <button class="btn" id="btnCalPadrao">Voltar ao padrão</button>
+      </div>
+    </section>
+    <section>
+      <h4>Console do ESP32</h4>
+      <p>Mostra as mensagens do firmware (linhas com #) e os comandos enviados. Use enquanto o dashboard estiver conectado, já que o Monitor Serial não pode abrir a mesma porta.</p>
+      <div class="console" id="console"></div>
+      <div class="envio">
+        <input id="cmdInput" placeholder="Comando, ex.: F, M1, P110, V" maxlength="11" autocomplete="off" spellcheck="false">
+        <button class="btn" id="btnEnviarCmd">Enviar</button>
+      </div>
+      <div class="linha-botoes">
+        <button class="btn-mini" data-cmd="C">Calibrar (C, ~2 min, não encoste na mesa)</button>
+        <button class="btn-mini" data-cmd="I">Níveis e ajuste (I)</button>
+        <button class="btn-mini" data-cmd="F">Relatório de falhas (F)</button>
+        <button class="btn-mini" data-cmd="V">Varredura da curva (V, ~90 s)</button>
+        <button class="btn-mini" data-cmd="M0">Parar motor (M0)</button>
+      </div>
+    </section>
+  </div>
+</dialog>
+
+<script>
+/* ============================================================
+   CONTRATO COM O FIRMWARE (SlopeGuard.ino, versão 08/10-J). Dashboard revisado em 09/10.
+   Inferência e "só dados": 1 linha JSON por segundo, pela USB e pelo Bluetooth:
+     {"mpu_ok":true,"vibracao":0.0123,"umidade_raw":3234,"falhas_pct":0.0,
+      "risco":"baixo|medio|alto","risco_confianca":0.91,"p":{"baixo":..,"medio":..,"alto":..},
+      "motor":0,"atividade":0,"pwm":0}
+     - vibracao em g; risco e p só vêm com o modelo e com o MPU ok; motor = -1 quando em P/A/varredura.
+   Coleta (MODO_COLETA 1): "vibracao,umidade_raw" a 50 Hz, SÓ pela USB (o dashboard faz a média de 1 s).
+     - com USAR_REGRA o JSON leva "fonte":"regra"; batida na mesa leva "perturbacao":true.
+   Mensagens: linhas que começam com # (#OK, #FALHAS, #FALHA, #ERRO, #VARREDURA, #CAL, #NIVEIS) vão para o console (Ajustes).
+   Comandos que o dashboard envia: M0 M1 M2 (botões), C, I, F, V e o que for digitado no console.
+   ============================================================ */
+
+/* ============================================================
+   CONFIGURAÇÃO (o que pode precisar de ajuste está aqui)
+   ============================================================ */
+// Umidade: ZONAS pelo valor bruto do ADC, com os MESMOS números do firmware (UMID_RAW_SECO/UMIDO/SATURADO),
+// para a tela nunca discordar da IA/regra. O ADC CAI quando molha. Refez as zonas no firmware: troque aqui também.
+const UMID_RAW_SECO = 1850, UMID_RAW_UMIDO = 1370, UMID_RAW_SATURADO = 1110;
+const LIMITE_UMIDO_RAW    = (UMID_RAW_SECO + UMID_RAW_UMIDO) / 2;       // 1610 (igual ao firmware)
+const LIMITE_SATURADO_RAW = (UMID_RAW_UMIDO + UMID_RAW_SATURADO) / 2;   // 1240 (igual ao firmware)
+// O % é só para exibir. Padrão escolhido para as zonas caírem em 35% e 65%: seco ~16%, úmido ~55%, saturado ~76%.
+// O botão Ajustes pode recalibrar o % (fica salvo no navegador); as zonas continuam pelo valor bruto.
+const UMIDADE_RAW_SECO_PADRAO    = 2040;
+const UMIDADE_RAW_MOLHADO_PADRAO = 810;
+
+// Motor: o PWM real de cada nível vem do ESP32 (calibrado pelo C). Estes só servem para a simulação.
+const PWM_PRESETS = [0, 85, 105];             // = PWM_PADRAO do firmware
+// Regulador contínuo: desligado (os níveis são por alvo em mg, calibrados no ESP32).
+const MOSTRAR_REGULADOR = false;
+const PWM_MAX_REGULADOR = 140;
+
+// Escala visual da vibração (mg) = ALVO_MG do firmware. Com terra: parado ~4,5, M1 8, M2 13,5.
+const VIB_PARADO_MG = 4.4;
+const VIB_MEDIA_MG  = 8.0;    // = ALVO_MG[1]
+const VIB_ALTA_MG   = 13.5;   // = ALVO_MG[2]
+const TREMOR_MG     = 11;     // acima disso a tela treme (entre o M1 e o M2)
+const VIB_GRAFICO_MAX_MG = 40;   // topo do gráfico (batidas na mesa passam disso e ficam no teto)
+
+// CHUVA: quando ela eleva o risco em 1 nível. A chance (%) da Open-Meteo é a chance de cair MAIS DE 0,1 mm na hora,
+// ou seja, sozinha não diz se a chuva é forte (por isso 0,1 mm com 70% de chance elevava o risco). Agora precisa de
+// INTENSIDADE: chuva forte = 7,6 mm/h ou mais (classificação meteorológica de chuva forte, cerca de metade do limiar
+// global de Caine (1980) para deslizamento raso em 1 h, ~14,8 mm/h). A previsão só conta se também for provável (>= 70%).
+const CHUVA_FORTE_MMH       = 7.6;   // mm/h: chuva agora OU mm previstos para a próxima hora
+const CHANCE_MIN_PREVISAO   = 70;    // %: chance mínima para confiar nos mm previstos
+const CLIMA_VALIDADE_MS     = 30 * 60 * 1000;   // sem internet: dado de chuva com mais de 30 min não mexe no risco
+const CHUVA_DEMO = { probabilidadeProximaHora: 90, chuvaAgoraMmH: 12.0, chuvaProximaHoraMm: 15.0 };   // chuva forte simulada
+const LOCAL_CHUVA = { lat: -22.2519, lon: -45.7028, nome: 'Santa Rita do Sapucaí - MG' };   // fixo, sem pedir localização
+
+const MAX_PONTOS_GRAFICO = 60;                // 1 ponto por segundo
+const LIMITE_SILENCIO_MS = 6000;
+const ESPERA_IA_MS = 6000;                    // depois de conectar, tempo para o modelo encher a primeira janela
+// Previsão pela IA: regressão linear da probabilidade de "alto" nos últimos segundos
+const PREV_JANELA_S = 8, PREV_MIN_PONTOS = 5, PREV_LIMIAR_ALTO = 0.5, PREV_MAX_S = 180, PREV_SUBIDA_MIN = 0.004;
+// Tendência da umidade
+const UMID_JANELA_S = 20, UMID_MIN_PONTOS = 6, UMID_SUBIDA_MIN = 0.05;   // 0,05 ponto/s = 3 pontos/min
+
+/* ============================================================
+   CONSTANTES E ELEMENTOS
+   ============================================================ */
+const ORDEM_RISCO = { baixo: 0, medio: 1, alto: 2 };
+const NOME_RISCO  = ['baixo', 'medio', 'alto'];
+const NOMES_MOTOR = ['baixa', 'média', 'alta'];
+const RISCO_INFO = {
+  baixo: { icone: '✅', label: 'Risco baixo', classe: null,      angulo: -60 },
+  medio: { icone: '⚠️', label: 'Risco médio', classe: 'warning', angulo: 0 },
+  alto:  { icone: '🚨', label: 'Risco alto',  classe: 'danger',  angulo: 60 },
+};
+const $ = id => document.getElementById(id);
+const raiz = document.documentElement;
+const el = {
+  banner: $('statusBanner'), icone: $('statusIcon'), label: $('statusLabel'), desc: $('statusDesc'),
+  umid: $('humidityValue'), umidRaw: $('humidityRaw'), vib: $('vibrationValue'),
+  motorStatus: $('motorStatus'), nivelAtual: $('nivelAtual'), btnConnect: $('btnConnect'),
+  modo: $('modoTag'), regulador: $('regulador'), regValor: $('regValor'),
+  climaLocal: $('weatherLocationLabel'), climaProb: $('weatherPrecipProb'), climaMm: $('weatherPrecipMm'), climaTag: $('weatherTag'),
+  previsao: $('previsaoTempo'), tendencia: $('tendenciaUmidade'), saude: $('saudeSensor'),
+};
+const botoesMotor = document.querySelectorAll('.btn-motor');
+const reduzMovimento = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ============================================================
+   ESTADO
+   ============================================================ */
+let port = null, reader = null, streamClosed = null, keepReading = false, desconectando = false;
+let ultimaPortaInfo = null, reconectarAuto = false;
+let simulando = false;
+let conectadoEm = 0, ultimoDadoEm = null, ultimoRiscoEm = 0, novoDado = false;
+let modo = '';                       // 'inferencia' | 'dados' | 'coleta' | 'sim' | ''
+let ultimaLeitura = null;            // { umidade, umidadeRaw, vibracao (g), mpuOk, falhasPct }
+let ultimaIA = null;                 // { risco, confianca, p }
+let csv = { v: 0, u: 0, n: 0 };      // média de 1 s das linhas CSV do modo coleta
+let rawUltimoSegundo = null;         // para a calibração
+let riscoAnterior = '';
+let ultimaAcaoMotorEm = 0;
+let previsaoChuva = null, climaFalhou = false, chuvaDemo = false;
+let histRisco = [], histPAlto = [], histUmid = [];
+
+let cal = { seco: UMIDADE_RAW_SECO_PADRAO, molhado: UMIDADE_RAW_MOLHADO_PADRAO };
+try {
+  const salvo = JSON.parse(localStorage.getItem('slopeguard_cal_umidade'));
+  if (salvo && isFinite(salvo.seco) && isFinite(salvo.molhado) && Math.abs(salvo.seco - salvo.molhado) >= 100) cal = salvo;
+} catch (e) { /* sem armazenamento: usa o padrão */ }
+
+/* ============================================================
+   UTILITÁRIOS
+   ============================================================ */
+const limitar = (x, a, b) => Math.min(b, Math.max(a, x));
+function interp(x, xs, ys) {
+  if (x <= xs[0]) return ys[0];
+  for (let i = 1; i < xs.length; i++) if (x <= xs[i]) return ys[i - 1] + (ys[i] - ys[i - 1]) * (x - xs[i - 1]) / (xs[i] - xs[i - 1]);
+  return ys[ys.length - 1];
+}
+function fmtMg(mg) { return mg.toLocaleString('pt-BR', { maximumFractionDigits: mg < 20 ? 1 : 0 }); }
+
+function animarNumero(alvoEl, valor, formatar) {
+  const de = typeof alvoEl._v === 'number' ? alvoEl._v : valor;
+  alvoEl._v = valor;
+  cancelAnimationFrame(alvoEl._raf);
+  if (reduzMovimento || de === valor) { alvoEl.textContent = formatar(valor); return; }
+  const t0 = performance.now();
+  const passo = (t) => {
+    const k = Math.min(1, (t - t0) / 450), e = 1 - Math.pow(1 - k, 3);
+    alvoEl.textContent = formatar(de + (valor - de) * e);
+    if (k < 1) alvoEl._raf = requestAnimationFrame(passo);
+  };
+  alvoEl._raf = requestAnimationFrame(passo);
+}
+function limparNumero(alvoEl) { cancelAnimationFrame(alvoEl._raf); alvoEl._v = undefined; alvoEl.textContent = '--'; }
+
+function toast(msg, tipo = '', ms = 3500) {
+  const t = document.createElement('div');
+  t.className = 'toast ' + tipo; t.textContent = msg;
+  const caixa = $('toasts');
+  caixa.appendChild(t);
+  while (caixa.children.length > 3) caixa.firstChild.remove();
+  setTimeout(() => { t.classList.add('sai'); setTimeout(() => t.remove(), 350); }, ms);
+}
+
+/* ============================================================
+   SOM (desligado por padrão; liga no botão ou tecla S)
+   ============================================================ */
+let audio = null, somLigado = false;
+function bip(freq, dur, atraso = 0, tipo = 'sine', vol = 0.15) {
+  if (!audio || !somLigado) return;
+  const t = audio.currentTime + atraso, o = audio.createOscillator(), g = audio.createGain();
+  o.type = tipo; o.frequency.value = freq;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.02);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(audio.destination);
+  o.start(t); o.stop(t + dur + 0.05);
+}
+function alternarSom() {
+  somLigado = !somLigado;
+  if (somLigado && !audio) {
+    try { audio = new (window.AudioContext || window.webkitAudioContext)(); }
+    catch (e) { somLigado = false; toast('Este navegador não permite áudio.', 'erro'); }
+  }
+  if (audio && audio.state === 'suspended') audio.resume();
+  const b = $('btnSom');
+  b.setAttribute('aria-pressed', somLigado ? 'true' : 'false');
+  b.textContent = somLigado ? '🔊 Som' : '🔇 Som';
+  if (somLigado) bip(880, 0.12);
+}
+
+/* ============================================================
+   GRÁFICOS (canvas, sem bibliotecas)
+   ============================================================ */
+function criarGrafico(canvasId, cor, opc) {
+  const cv = $(canvasId), ctx = cv.getContext('2d');
+  let dados = [];
+  const ty = opc.log ? (v => Math.log10(Math.max(v, opc.min))) : (v => v);
+  function desenhar() {
+    const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+    if (!w || !h) return;
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {   // só realoca se o tamanho mudou
+      cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+    const a = ty(opc.min), b = ty(opc.max);
+    const y = v => h - 4 - (limitar(ty(v), a, b) - a) / (b - a) * (h - 8);
+    ctx.font = '600 11px Segoe UI, Arial, sans-serif'; ctx.textBaseline = 'bottom';
+    for (const linha of (typeof opc.linhas === 'function' ? opc.linhas() : opc.linhas)) {
+      const yy = Math.round(y(linha.v)) + 0.5;
+      ctx.strokeStyle = 'rgba(14,59,44,.13)'; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(w, yy); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(88,122,106,.85)'; ctx.fillText(linha.t, 4, yy - 2);
+    }
+    if (dados.length < 2) return;
+    const x = i => w - (dados.length - 1 - i) / (MAX_PONTOS_GRAFICO - 1) * w;
+    const trilha = () => { ctx.beginPath(); dados.forEach((v, i) => i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v))); };
+    trilha(); ctx.lineTo(x(dados.length - 1), h); ctx.lineTo(x(0), h); ctx.closePath(); ctx.fillStyle = cor + '26'; ctx.fill();
+    trilha(); ctx.strokeStyle = cor; ctx.lineWidth = 2.5; ctx.lineJoin = 'round'; ctx.stroke();
+    const ult = dados[dados.length - 1];
+    ctx.fillStyle = cor; ctx.beginPath(); ctx.arc(x(dados.length - 1) - 4, y(ult), 4, 0, 2 * Math.PI); ctx.fill();
+  }
+  let timerResize = null;
+  window.addEventListener('resize', () => { clearTimeout(timerResize); timerResize = setTimeout(desenhar, 100); });
+  desenhar();
+  return {
+    push(v) { dados.push(v); if (dados.length > MAX_PONTOS_GRAFICO) dados.shift(); desenhar(); },
+    limpar() { dados = []; desenhar(); },
+    redesenhar: desenhar,
+  };
+}
+// Linhas das zonas no gráfico de umidade: os limites BRUTOS do firmware convertidos para o % atual
+const graficoUmid = criarGrafico('humidityChart', '#1b9aaa', { min: 0, max: 100,
+  linhas: () => [{ v: rawParaPct(LIMITE_UMIDO_RAW), t: 'úmido' }, { v: rawParaPct(LIMITE_SATURADO_RAW), t: 'saturado' }] });
+const graficoVib  = criarGrafico('vibrationChart', '#1f8f6b', { min: 2, max: VIB_GRAFICO_MAX_MG, log: true,
+  linhas: [] });
+
+/* ============================================================
+   CENA: encosta, medidor e efeitos
+   ============================================================ */
+const COR_SECA = [200, 160, 103], COR_MOLHADA = [84, 56, 33];
+// Mesma regra do firmware (USAR_REGRA): o ADC cai quando molha
+function zonaDe(raw) { return raw === null ? '' : raw > LIMITE_UMIDO_RAW ? 'seco' : raw > LIMITE_SATURADO_RAW ? 'umido' : 'saturado'; }
+
+function atualizarCena(mg, umidPct, umidRaw) {
+  const vibN = mg === null ? 0 : limitar(Math.log(mg / VIB_PARADO_MG) / Math.log(VIB_ALTA_MG / VIB_PARADO_MG), 0, 1);
+  raiz.style.setProperty('--vib', vibN.toFixed(3));
+  raiz.dataset.vibrando = vibN > 0.1 ? '1' : '0';    // parado: as animações de tremor nem rodam (poupa CPU)
+  raiz.dataset.tremor = mg !== null && mg >= TREMOR_MG ? '1' : '0';
+  const zona = zonaDe(umidRaw === undefined ? null : umidRaw);
+  raiz.dataset.zona = zona;
+  document.querySelectorAll('.zonas span').forEach(s => s.classList.toggle('on', s.dataset.z === zona));
+  const u = umidPct === null ? 0 : umidPct / 100;
+  const c = COR_SECA.map((v, i) => Math.round(v + (COR_MOLHADA[i] - v) * u));
+  $('terra').style.fill = `rgb(${c[0]},${c[1]},${c[2]})`;
+  $('agua').style.transform = `translateY(${-(umidPct === null ? 0 : 12 + u * 108)}px)`;
+}
+
+function marcarEscala(r) {
+  el.banner.dataset.risco = r || '';
+  raiz.dataset.risco = r || '';
+  raiz.dataset.ia = r ? '1' : '0';
+  document.querySelectorAll('.escala span').forEach(s => s.classList.toggle('on', s.dataset.r === r));
+  if (!r) el.banner.style.setProperty('--ang', '-85deg');
+}
+
+// Ponteiro: fica dentro da faixa do risco final e "inclina" para a classe vizinha mais provável.
+function anguloPonteiro(riscoFinal, p, elevadoPeloClima) {
+  const base = RISCO_INFO[riscoFinal].angulo;
+  if (!p || elevadoPeloClima) return base;
+  const i = ORDEM_RISCO[riscoFinal], v = NOME_RISCO.map(c => p[c] || 0);
+  const acima = v.slice(i + 1).reduce((s, x) => s + x, 0), abaixo = v.slice(0, i).reduce((s, x) => s + x, 0);
+  return base + limitar(26 * (acima - abaixo), -26, 26);
+}
+
+function mostrarStatus(icone, label, desc, classe) {
+  el.banner.classList.toggle('warning', classe === 'warning');
+  el.banner.classList.toggle('danger', classe === 'danger');
+  el.icone.textContent = icone; el.label.textContent = label; el.desc.textContent = desc;
+}
+
+function pulsarBanner() { el.banner.classList.remove('pulso'); void el.banner.offsetWidth; el.banner.classList.add('pulso'); }
+
+/* ============================================================
+   MODO DETECTADO
+   ============================================================ */
+const TEXTO_MODO = { inferencia: 'IA no ESP32', regra: 'Regra no ESP32 (sem IA)', dados: 'Firmware sem modelo', coleta: 'Modo coleta (50 Hz)', sim: 'SIMULAÇÃO' };
+function definirModo(m) {
+  if (modo === m) return;
+  modo = m;
+  el.modo.dataset.modo = m;
+  el.modo.textContent = TEXTO_MODO[m] || '';
+  el.modo.classList.toggle('visivel', !!m);
+  raiz.dataset.sim = m === 'sim' ? '1' : '0';
+  $('tituloIA').textContent = m === 'regra' ? 'Classificação por regra (matriz vibração x umidade)' : 'O que a IA está pensando';
+}
+
+/* ============================================================
+   CONTROLE DO MOTOR
+   ============================================================ */
+let filaEscrita = Promise.resolve();
+
+function enviarLinha(texto) {
+  logConsole('> ' + texto, 'pc');
+  filaEscrita = filaEscrita.then(async () => {
+    if (!port || !port.writable) { toast('Sem conexão com o ESP32.', 'erro'); return false; }
+    try {
+      const w = port.writable.getWriter();
+      try { await w.write(new TextEncoder().encode(texto + '\n')); } finally { w.releaseLock(); }
+      return true;
+    } catch (e) {
+      console.error('Erro ao enviar:', e);
+      toast('Não consegui enviar o comando ao ESP32.', 'erro');
+      return false;
+    }
+  });
+  return filaEscrita;
+}
+
+function habilitarControles(on) {
+  raiz.dataset.on = on ? '1' : '0';
+  botoesMotor.forEach(b => { b.disabled = !on; if (!on) b.classList.remove('ativo', 'esperando'); });
+  el.regulador.disabled = !on;
+  if (!on) { el.regulador.value = 0; el.regValor.textContent = '0'; el.nivelAtual.textContent = 'PWM --'; }
+  el.motorStatus.textContent = on ? 'Escolha um nível de vibração.' : 'Conecte ao ESP32 para controlar a vibração.';
+}
+
+function mostrarPwm(pwm) {   // pwm = null: ainda sem confirmação do ESP32
+  el.nivelAtual.textContent = pwm === null ? 'PWM …' : 'PWM ' + pwm;
+  if (pwm !== null && document.activeElement !== el.regulador) { el.regulador.value = Math.min(pwm, PWM_MAX_REGULADOR); el.regValor.textContent = pwm; }
+}
+
+// origem: 'enviado' (clique, ainda sem resposta), 'esp' (confirmado), 'sim'
+function marcarMotor(nivel, origem, pwm) {
+  botoesMotor.forEach(b => {
+    const este = Number(b.dataset.nivel) === nivel;
+    b.classList.toggle('ativo', este);
+    b.classList.toggle('esperando', este && origem === 'enviado');
+  });
+  mostrarPwm(typeof pwm === 'number' ? pwm : null);
+  const txt = { enviado: 'comando enviado, aguardando o ESP32', esp: 'confirmado pelo ESP32', sim: 'simulação' }[origem];
+  el.motorStatus.textContent = `Vibração ${NOMES_MOTOR[nivel]}: ${txt}.`;
+}
+
+function marcarPwmLivre(pwm, origem) {
+  botoesMotor.forEach(b => b.classList.remove('ativo', 'esperando'));
+  mostrarPwm(pwm);
+  el.motorStatus.textContent = `Força livre: PWM ${pwm} (${origem === 'esp' ? 'confirmado pelo ESP32' : origem === 'sim' ? 'simulação' : 'enviado'}).`;
+}
+
+function enviarComandoMotor(nivel) {
+  ultimaAcaoMotorEm = Date.now();
+  if (simulando) { sim.pwm = PWM_PRESETS[nivel]; sim.nivel = nivel; marcarMotor(nivel, 'sim', sim.pwm); return; }
+  marcarMotor(nivel, 'enviado');
+  enviarLinha('M' + nivel);
+}
+botoesMotor.forEach(b => b.addEventListener('click', () => enviarComandoMotor(Number(b.dataset.nivel))));
+
+// Regulador (só aparece com MOSTRAR_REGULADOR = true)
+$('regLinha').hidden = !MOSTRAR_REGULADOR;
+el.regulador.max = PWM_MAX_REGULADOR;
+let ultimoEnvioPwm = 0, timerPwm = null;
+el.regulador.addEventListener('input', () => {
+  ultimaAcaoMotorEm = Date.now();
+  const v = Number(el.regulador.value);
+  el.regValor.textContent = v;
+  if (simulando) { sim.pwm = v; sim.nivel = -1; marcarPwmLivre(v, 'sim'); return; }
+  marcarPwmLivre(v, 'enviado');
+  clearTimeout(timerPwm);
+  const mandar = () => { ultimoEnvioPwm = Date.now(); enviarLinha('P' + Number(el.regulador.value)); };
+  if (Date.now() - ultimoEnvioPwm >= 150) mandar(); else timerPwm = setTimeout(mandar, 150);
+});
+
+/* ============================================================
+   UMIDADE: conversão, calibração e tendência
+   ============================================================ */
+function rawParaPct(raw) { return limitar((cal.seco - raw) / (cal.seco - cal.molhado) * 100, 0, 100); }
+
+function calibrar(qual) {
+  if (rawUltimoSegundo === null) { toast('Sem leitura de umidade ainda. Conecte o ESP32.', 'erro'); return; }
+  const novo = { ...cal, [qual]: Math.round(rawUltimoSegundo) };
+  if (Math.abs(novo.seco - novo.molhado) < 100) { toast('Seco e molhado ficaram muito parecidos. Confira se o sensor mudou de terra.', 'erro', 5000); return; }
+  cal = novo;
+  try { localStorage.setItem('slopeguard_cal_umidade', JSON.stringify(cal)); } catch (e) {}
+  mostrarCal();
+  toast(`Calibrado: ${qual === 'seco' ? 'seco' : 'molhado'} = ${cal[qual]}`);
+}
+function mostrarCal() { $('calSeco').textContent = cal.seco; $('calMolhado').textContent = cal.molhado; graficoUmid.redesenhar(); }
+$('btnCalSeco').addEventListener('click', () => calibrar('seco'));
+$('btnCalMolhado').addEventListener('click', () => calibrar('molhado'));
+$('btnCalPadrao').addEventListener('click', () => {
+  cal = { seco: UMIDADE_RAW_SECO_PADRAO, molhado: UMIDADE_RAW_MOLHADO_PADRAO };
+  try { localStorage.removeItem('slopeguard_cal_umidade'); } catch (e) {}
+  mostrarCal(); toast('Calibração de volta ao padrão.');
+});
+
+function regressao(pontos) {   // devolve { b: inclinação por segundo, atual: valor ajustado no último ponto } ou null
+  const n = pontos.length;
+  if (n < 2) return null;
+  const t0 = pontos[0].t, xs = pontos.map(p => (p.t - t0) / 1000), ys = pontos.map(p => p.v);
+  const mx = xs.reduce((s, x) => s + x, 0) / n, my = ys.reduce((s, y) => s + y, 0) / n;
+  const den = xs.reduce((s, x) => s + (x - mx) ** 2, 0);
+  if (den === 0) return null;
+  const b = xs.reduce((s, x, i) => s + (x - mx) * (ys[i] - my), 0) / den;
+  return { b, atual: my + b * (xs[n - 1] - mx) };
+}
+
+function atualizarTendenciaUmidade(pct) {
+  const agora = Date.now();
+  if (pct === null) { histUmid = []; el.tendencia.textContent = 'Tendência da umidade: sem leitura'; return; }
+  histUmid.push({ t: agora, v: pct });
+  histUmid = histUmid.filter(p => agora - p.t <= UMID_JANELA_S * 1000);
+  const r = histUmid.length >= UMID_MIN_PONTOS ? regressao(histUmid) : null;
+  if (!r) { el.tendencia.textContent = 'Tendência da umidade: medindo'; return; }
+  const porMin = r.b * 60;
+  if (r.b >= UMID_SUBIDA_MIN) {
+    let txt = `Umidade subindo ${porMin.toFixed(0)} pontos/min`;
+    const pctSaturado = rawParaPct(LIMITE_SATURADO_RAW);
+    if (r.atual < pctSaturado) {
+      const s = (pctSaturado - r.atual) / r.b;
+      if (s <= 600) txt += `, solo saturado em ~${s < 90 ? Math.round(s) + ' s' : Math.round(s / 60) + ' min'}`;
+    }
+    el.tendencia.textContent = txt;
+  } else if (r.b <= -UMID_SUBIDA_MIN) el.tendencia.textContent = `Umidade caindo ${Math.abs(porMin).toFixed(0)} pontos/min`;
+  else el.tendencia.textContent = 'Umidade estável';
+}
+
+/* ============================================================
+   PREVISÃO PELA IA: quanto falta para P(alto) chegar a 50% (ponto em que a IA diz ALTO)
+   ============================================================ */
+function registrarPAlto(pAlto, risco) {
+  if (typeof pAlto !== 'number') { histPAlto = []; return { estado: 'sem_ia' }; }
+  const agora = Date.now();
+  histPAlto.push({ t: agora, v: pAlto });
+  histPAlto = histPAlto.filter(p => agora - p.t <= PREV_JANELA_S * 1000);
+  if (pAlto >= PREV_LIMIAR_ALTO || risco === 'alto') return { estado: 'atingido' };
+  if (histPAlto.length < PREV_MIN_PONTOS) return { estado: 'coletando' };
+  const r = regressao(histPAlto);
+  if (!r) return { estado: 'coletando' };
+  if (r.b < PREV_SUBIDA_MIN) return { estado: 'estavel' };
+  const segundos = (PREV_LIMIAR_ALTO - r.atual) / r.b;
+  if (segundos > PREV_MAX_S) return { estado: 'lento' };
+  return { estado: 'eta', segundos: Math.max(1, segundos) };
+}
+function mostrarPrevisaoIA(r) {
+  const msg = {
+    sem_ia: 'Sem classificação da IA', coletando: 'Analisando a tendência', estavel: 'Sem aumento do risco',
+    lento: 'Risco subindo devagar demais para estimar', atingido: 'Risco alto atingido',
+  };
+  el.previsao.textContent = r.estado === 'eta' ? `Faltam ~${Math.round(r.segundos)} s para risco ALTO` : msg[r.estado];
+}
+function limparPrevisoes() {
+  histPAlto = []; histUmid = [];
+  el.previsao.textContent = 'Aguardando dados';
+  el.tendencia.textContent = 'Tendência da umidade: aguardando';
+}
+
+/* ============================================================
+   ENTRADA DE DADOS
+   ============================================================ */
+function tratarLinha(linha) {
+  linha = linha.trim();
+  if (!linha) return;
+  if (linha[0] === '{' && linha.endsWith('}')) {
+    let d; try { d = JSON.parse(linha); } catch (e) { return; }   // linha corrompida
+    processarLeitura(d, false);
+    return;
+  }
+  if (linha[0] === '#') { tratarMensagem(linha); return; }
+  const m = /^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(linha);
+  if (m) {   // modo coleta: acumula e processa 1 vez por segundo
+    csv.v += Number(m[1]); csv.u += Number(m[2]); csv.n++;
+    ultimoDadoEm = Date.now();
+    definirModo('coleta');
+  }
+}
+
+function tratarMensagem(l) {
+  const erro = /^#(ERRO|FALHA |CAL ERRO|CAL FALHOU)/.test(l);
+  logConsole(l, erro ? 'erro' : '');
+  if (l.startsWith('#CAL')) { tratarCalibracao(l); return; }
+  if (l.startsWith('#OK ')) {
+    const cmd = l.split(' ')[1] || '', pwm = Number((/pwm=(\d+)/.exec(l) || [])[1]);
+    if (/^M[0-2]$/.test(cmd)) marcarMotor(Number(cmd[1]), 'esp', isFinite(pwm) ? pwm : undefined);
+    else if (cmd[0] === 'P' && isFinite(pwm)) marcarPwmLivre(pwm, 'esp');
+  } else if (erro) {
+    toast(l.replace(/^#\S+\s*/, 'ESP32: '), 'erro', 9000);
+  } else if (l.startsWith('#FALHAS')) {
+    const m = /total=\d+ \(([\d.]+)%\)/.exec(l);
+    toast('Relatório do ESP32: ' + (m ? m[1] + '% de leituras descartadas desde que ligou' : 'recebido') + '. Detalhes em Ajustes.', '', 5000);
+  } else if (l.startsWith('#VARREDURA')) {
+    const m = /pwm=(\d+) media=([\d.]+)/.exec(l);
+    if (m) toast(`Varredura: PWM ${m[1]} = ${m[2].replace('.', ',')} mg`, '', 4000);
+    else if (/fim/.test(l)) { toast('Varredura terminou. Motor em M0.'); marcarMotor(0, 'esp'); }
+  }
+}
+
+// Comando C (calibração dos níveis no ESP32): mostra o andamento e o resultado sem precisar abrir o console
+function tratarCalibracao(l) {
+  const passo = /pwm=(\d+) media=([\d.]+)/.exec(l);
+  if (/cancelada/.test(l)) { toast('Calibração cancelada (nada foi salvo).', 'alerta', 5000); return; }
+  if (passo) { toast(`Calibrando: PWM ${passo[1]} = ${passo[2].replace('.', ',')} mg`, '', 3000); return; }
+  if (/OK e SALVA/.test(l)) { toast('Calibração OK e salva no ESP32. Motor em M0.', '', 6000); marcarMotor(0, 'esp'); return; }
+  if (/ERRO|FALHOU|nada foi salvo/.test(l)) { toast(l.replace(/^#CAL\s*/, 'Calibração: '), 'erro', 10000); if (/nada foi salvo/.test(l)) marcarMotor(0, 'esp'); return; }
+  if (/AVISO/.test(l)) { toast(l.replace(/^#CAL\s*/, 'Calibração: '), 'alerta', 8000); return; }
+  if (/inicio/.test(l)) toast('Calibração começou (~100 s). Ninguém encosta na mesa.', 'alerta', 6000);
+  else if (/conferencia M\d/.test(l)) toast(l.replace(/^#CAL\s*/, ''), /FORA/.test(l) ? 'erro' : '', 5000);
+}
+
+function processarLeitura(d, deCsv) {
+  const agora = Date.now();
+  ultimoDadoEm = agora; novoDado = true;
+  const mpuOk = !!d.mpu_ok;
+  const umidadeRaw = typeof d.umidade_raw === 'number' ? d.umidade_raw : null;
+  const umidade = umidadeRaw !== null ? rawParaPct(umidadeRaw) : (typeof d.umidade === 'number' ? limitar(d.umidade, 0, 100) : null);
+  const vibracao = mpuOk && typeof d.vibracao === 'number' ? d.vibracao : null;
+  ultimaLeitura = { umidade, umidadeRaw, vibracao, mpuOk, falhasPct: typeof d.falhas_pct === 'number' ? d.falhas_pct : null, perturbacao: d.perturbacao === true };
+  rawUltimoSegundo = umidadeRaw;
+  if ($('painel').open && umidadeRaw !== null) $('calAgora').textContent = Math.round(umidadeRaw);
+
+  if (umidade !== null) { animarNumero(el.umid, umidade, v => v.toFixed(0)); el.umidRaw.textContent = umidadeRaw !== null ? 'ADC ' + Math.round(umidadeRaw) : 'ADC --'; }
+  else { limparNumero(el.umid); el.umidRaw.textContent = 'ADC --'; }
+  const mg = vibracao !== null ? vibracao * 1000 : null;
+  if (mg !== null) animarNumero(el.vib, mg, fmtMg); else limparNumero(el.vib);
+  atualizarCena(mg, umidade, umidadeRaw);
+
+  // IA
+  const p = d.p && typeof d.p === 'object' ? d.p : null;
+  if (ORDEM_RISCO[d.risco] !== undefined) {
+    ultimaIA = { risco: d.risco, confianca: typeof d.risco_confianca === 'number' ? d.risco_confianca : 0, p };
+    ultimoRiscoEm = agora;
+    if (!simulando) definirModo(d.fonte === 'regra' ? 'regra' : 'inferencia');
+  } else {
+    ultimaIA = null;
+    if (!simulando && !deCsv && mpuOk && agora - conectadoEm > ESPERA_IA_MS && agora - ultimoRiscoEm > ESPERA_IA_MS) definirModo('dados');
+  }
+  if (p) atualizarProbabilidades(p); else limparProbabilidades();
+
+  // Motor confirmado pelo ESP32 (dado atrasado não desfaz o que o usuário acabou de fazer)
+  if (agora - ultimaAcaoMotorEm > 1500) {
+    if (typeof d.motor === 'number' && d.motor >= 0 && d.motor <= 2) marcarMotor(d.motor, simulando ? 'sim' : 'esp', typeof d.pwm === 'number' ? d.pwm : undefined);
+    else if (d.motor === -1 && typeof d.pwm === 'number') marcarPwmLivre(d.pwm, simulando ? 'sim' : 'esp');
+  }
+
+  // Saúde do sensor
+  const f = ultimaLeitura.falhasPct;
+  el.saude.textContent = !mpuOk ? 'Sensor de vibração sem resposta' : f === null ? 'Sensor ok' : `Sensor: ${f.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% de leituras descartadas`;
+  el.saude.classList.toggle('ruim', !mpuOk || (f !== null && f > 5));
+}
+
+function atualizarProbabilidades(p) {
+  const melhor = NOME_RISCO.reduce((a, b) => (p[b] || 0) > (p[a] || 0) ? b : a);
+  document.querySelectorAll('.barra').forEach(l => {
+    const v = typeof p[l.dataset.c] === 'number' ? p[l.dataset.c] : 0;
+    l.querySelector('i').style.width = (v * 100) + '%';
+    l.querySelector('b').textContent = Math.round(v * 100) + '%';
+    l.classList.toggle('top', l.dataset.c === melhor);
+  });
+}
+function limparProbabilidades() {
+  document.querySelectorAll('.barra').forEach(l => { l.classList.remove('top'); l.querySelector('i').style.width = '0'; l.querySelector('b').textContent = '--'; });
+}
+
+/* ============================================================
+   CICLO DE 1 s: gráficos, previsões, decisão de risco e watchdog
+   ============================================================ */
+function dadosFrescos() { return Date.now() - (ultimoDadoEm ?? conectadoEm) <= LIMITE_SILENCIO_MS; }
+
+function pushHist(r) {
+  histRisco.push(r || '');
+  if (histRisco.length > 60) histRisco.shift();
+  const cel = $('histRisco').children;
+  for (let i = 0; i < 60; i++) {
+    const v = histRisco[histRisco.length - 60 + i];
+    if (v) cel[i].dataset.r = v; else delete cel[i].dataset.r;
+  }
+}
+for (let i = 0; i < 60; i++) $('histRisco').appendChild(document.createElement('i'));
+
+setInterval(() => {
+  if (csv.n > 0) { processarLeitura({ mpu_ok: true, vibracao: csv.v / csv.n, umidade_raw: csv.u / csv.n }, true); csv = { v: 0, u: 0, n: 0 }; }
+  if (!port && !simulando) return;
+
+  if (!dadosFrescos()) {
+    const bt = port && port.getInfo && port.getInfo().usbVendorId === undefined;
+    mostrarStatus('⚠️', 'Sem dados do ESP32', ultimoDadoEm === null
+      ? (bt ? 'Nada chegou pelo Bluetooth. No MODO_COLETA os dados só saem pela USB.' : 'Nada chegou ainda. Confira se o ESP32 está ligado e se o Monitor Serial do Arduino está fechado.')
+      : 'Nenhuma leitura nos últimos segundos. Confira o cabo ou a bateria.', 'warning');
+    marcarEscala('');
+    pushHist('');
+    return;
+  }
+
+  if (novoDado) {
+    novoDado = false;
+    $('ultimaAtualizacao').textContent = 'Atualizado às ' + new Date().toLocaleTimeString('pt-BR');
+    const L = ultimaLeitura;
+    if (L.umidade !== null) graficoUmid.push(L.umidade);
+    if (L.vibracao !== null) graficoVib.push(L.vibracao * 1000);
+    atualizarTendenciaUmidade(L.umidade);
+    if (ultimaIA) mostrarPrevisaoIA(registrarPAlto(ultimaIA.p ? ultimaIA.p.alto : undefined, ultimaIA.risco));
+    else { histPAlto = []; el.previsao.textContent = 'Sem classificação da IA'; }
+  }
+  pushHist(avaliarRisco());
+}, 1000);
+
+/* ============================================================
+   DECISÃO FINAL DO PAINEL (devolve o risco final ou '')
+   ============================================================ */
+function avaliarRisco() {
+  if (!ultimaLeitura) return '';
+
+  if (!ultimaLeitura.mpuOk) {
+    mostrarStatus('⚙️', 'Sensor de vibração sem resposta', 'O ESP32 está tentando reiniciar o MPU6050 a cada 2 s. Só a umidade está sendo medida.', null);
+    marcarEscala(''); riscoAnterior = '';
+    return '';
+  }
+
+  if (!ultimaIA) {
+    if (modo === 'coleta') mostrarStatus('🧪', 'Modo coleta', 'O firmware está em MODO_COLETA: mostra vibração e umidade, sem classificação.', null);
+    else if (modo === 'dados') mostrarStatus('🧪', 'Firmware sem modelo', 'Chegam vibração e umidade, mas sem risco: grave o firmware com USAR_MODELO 1.', null);
+    else mostrarStatus('🧠', 'IA preparando', 'O modelo precisa de 2 s de dados para a primeira classificação.', null);
+    marcarEscala(''); riscoAnterior = '';
+    return '';
+  }
+
+  const { risco, confianca, p } = ultimaIA;
+  const motivo = motivoChuva(climaParaRisco());
+  let nivel = ORDEM_RISCO[risco];
+  const elevado = !!motivo && nivel < 2;
+  if (elevado) nivel++;
+  const final = NOME_RISCO[nivel], info = RISCO_INFO[final];
+
+  const frases = {
+    baixo: 'Solo estável. A IA não vê sinais de movimento.',
+    medio: 'Sinais de instabilidade no solo. Atenção.',
+    alto:  'Risco de deslizamento! Hora de retirar as pessoas da área.',
+  };
+  let desc = frases[risco] + (modo === 'regra' ? ' (classificação por regra no ESP32)' : ` (IA: ${Math.round(confianca * 100)}% de confiança)`);
+  if (elevado) desc += ` ${motivo === 'agora' ? 'Chuva forte agora' : 'Chuva forte prevista para a próxima hora'}${chuvaDemo ? ' (simulada)' : ''}: alerta elevado em 1 nível.`;
+  if (ultimaLeitura.perturbacao) desc += ' Mesa sendo tocada: mantendo a última classificação até o sinal estabilizar.';
+  mostrarStatus(info.icone, info.label, desc, info.classe);
+  marcarEscala(final);
+  el.banner.style.setProperty('--ang', anguloPonteiro(final, p, elevado) + 'deg');
+
+  if (final !== riscoAnterior) {
+    if (riscoAnterior) {
+      pulsarBanner();
+      const subiu = ORDEM_RISCO[final] > ORDEM_RISCO[riscoAnterior];
+      toast(`Risco ${subiu ? 'subiu' : 'caiu'} para ${final === 'medio' ? 'MÉDIO' : final.toUpperCase()}`, final === 'alto' ? 'erro' : final === 'medio' ? 'alerta' : '');
+      if (final === 'medio' && subiu) { bip(660, 0.15); bip(880, 0.15, 0.18); }
+      if (final === 'baixo') bip(523, 0.25);
+    }
+    riscoAnterior = final;
+  }
+  if (final === 'alto') { bip(880, 0.22, 0, 'square', 0.06); bip(660, 0.22, 0.3, 'square', 0.06); }
+  if (final !== 'baixo') $('lastAlertNote').textContent = `Último alerta: ${final === 'medio' ? 'MÉDIO' : 'ALTO'} às ${new Date().toLocaleTimeString('pt-BR')}`;
+  return final;
+}
+
+/* ============================================================
+   PREVISÃO DE CHUVA (Open-Meteo) e chuva simulada
+   ============================================================ */
+function climaEfetivo() { return chuvaDemo ? CHUVA_DEMO : previsaoChuva; }
+// Para o RISCO só vale dado recente (sem internet por muito tempo, uma chuva velha não pode ficar elevando o alerta)
+function climaParaRisco() {
+  if (chuvaDemo) return CHUVA_DEMO;
+  return previsaoChuva && Date.now() - previsaoChuva.t <= CLIMA_VALIDADE_MS ? previsaoChuva : null;
+}
+// '' = não eleva | 'agora' = chuva forte caindo | 'previsao' = chuva forte provável na próxima hora
+function motivoChuva(c) {
+  if (!c) return '';
+  if (c.chuvaAgoraMmH >= CHUVA_FORTE_MMH) return 'agora';
+  if (c.probabilidadeProximaHora >= CHANCE_MIN_PREVISAO && c.chuvaProximaHoraMm >= CHUVA_FORTE_MMH) return 'previsao';
+  return '';
+}
+const fmt1 = v => v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+function mostrarClima() {
+  const c = climaEfetivo(), motivo = motivoChuva(climaParaRisco());
+  raiz.dataset.chuva = motivo ? '1' : '0';
+  el.climaProb.textContent = c ? Math.round(c.probabilidadeProximaHora) : '--';
+  el.climaMm.textContent = c ? fmt1(c.chuvaAgoraMmH) : '--';
+  $('weatherPrevMm').textContent = c ? fmt1(c.chuvaProximaHoraMm) : '--';
+  const tag = el.climaTag;
+  tag.className = 'card-pill';
+  if (chuvaDemo) { tag.classList.add('demo'); tag.textContent = 'Simulada: +1 nível'; el.climaLocal.textContent = 'Chuva forte SIMULADA para demonstração (tecla C desliga)'; return; }
+  if (!previsaoChuva) {
+    tag.classList.add('off');
+    tag.textContent = climaFalhou ? 'Sem internet' : 'Carregando';
+    el.climaLocal.textContent = climaFalhou ? 'Sem internet: a IA segue funcionando, só sem a chuva. Nova tentativa em 2 min.' : 'Carregando a previsão';
+    return;
+  }
+  const velho = !climaParaRisco();
+  tag.classList.toggle('alert', !!motivo);
+  if (velho) tag.classList.add('off');
+  tag.textContent = velho ? 'Dado antigo: não altera' : motivo === 'agora' ? 'Chuva forte: +1 nível' : motivo === 'previsao' ? 'Chuva forte prevista: +1 nível' : 'Sem alerta';
+  el.climaLocal.textContent = `${previsaoChuva.local}, atualizada às ${previsaoChuva.em}` + (climaFalhou ? ' (sem internet agora)' : '');
+}
+
+function alternarChuvaDemo() {
+  chuvaDemo = !chuvaDemo;
+  $('btnChuvaDemo').setAttribute('aria-pressed', chuvaDemo ? 'true' : 'false');
+  $('btnChuvaDemo').textContent = chuvaDemo ? 'Parar chuva simulada' : 'Simular chuva forte';
+  toast(chuvaDemo ? 'Chuva forte SIMULADA: o risco sobe 1 nível.' : 'Chuva simulada desligada.', chuvaDemo ? 'alerta' : '');
+  mostrarClima();
+}
+$('btnChuvaDemo').addEventListener('click', alternarChuvaDemo);
+
+// Local FIXO (sem geolocalização): aberto como arquivo (file://), o Chrome não guarda a permissão de localização
+// e pedia de novo a cada atualização da previsão. Agora não pede nunca.
+async function buscarPrevisaoTempo(lat, lon) {
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
+              `&current=precipitation&hourly=precipitation_probability,precipitation&timezone=auto&forecast_days=2`;
+  const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    const resposta = await fetch(url, { signal: ctrl.signal });
+    if (!resposta.ok) throw new Error('API de clima: ' + resposta.status);
+    const d = await resposta.json();
+    // Horários no fuso local ("2026-10-09T14:15"): a comparação de texto funciona. Cada valor horário é a soma da hora
+    // ANTERIOR ao horário (o das 15:00 cobre 14:00-15:00). Próxima hora = a janela que mais cobre os próximos 60 min:
+    // até hh:29 fica a hora em andamento; de hh:30 em diante, a hora seguinte.
+    let idx = d.hourly.time.findIndex(t => t > d.current.time);
+    if (idx < 0) idx = d.hourly.time.length - 1;
+    if (Number(d.current.time.slice(14, 16)) >= 30 && idx + 1 < d.hourly.time.length) idx++;
+    // "current" vem de dados de 15 min: precipitation é a soma do intervalo (d.current.interval, em s). Vira mm/h.
+    const intervaloS = Number(d.current.interval) || 3600;
+    return {
+      chuvaAgoraMmH: (Number(d.current.precipitation) || 0) * 3600 / intervaloS,
+      chuvaProximaHoraMm: Number(d.hourly.precipitation[idx]) || 0,
+      probabilidadeProximaHora: Number(d.hourly.precipitation_probability[idx]) || 0,
+    };
+  } finally { clearTimeout(timer); }
+}
+
+async function atualizarPrevisaoTempo() {
+  let proxima = 10 * 60 * 1000;
+  try {
+    const { lat, lon, nome } = LOCAL_CHUVA;
+    const p = await buscarPrevisaoTempo(lat, lon);
+    previsaoChuva = { ...p, local: nome, t: Date.now(), em: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) };
+    climaFalhou = false;
+  } catch (erro) {
+    console.warn('Previsão do tempo indisponível:', erro);
+    climaFalhou = true;
+    proxima = 2 * 60 * 1000;
+  }
+  mostrarClima();
+  setTimeout(atualizarPrevisaoTempo, proxima);
+}
+atualizarPrevisaoTempo();
+
+/* ============================================================
+   CONEXÃO COM O ESP32 (Web Serial: USB ou porta COM do Bluetooth)
+   ============================================================ */
+async function conectar(portaJaPermitida) {
+  if (simulando) pararSimulacao();
+  if (!('serial' in navigator)) { alert('Este navegador não tem Web Serial. Abra no Google Chrome ou no Edge.'); return; }
+  let p;
+  try {
+    p = portaJaPermitida || await navigator.serial.requestPort();
+    await p.open({ baudRate: 115200 });
+  } catch (erro) {
+    if (erro && erro.name === 'NotFoundError') return;   // fechou a janela de escolha
+    console.error('Erro ao abrir a porta:', erro);
+    toast('Não consegui abrir a porta. Feche o Monitor Serial do Arduino e o Data Forwarder e tente de novo.', 'erro', 7000);
+    return;
+  }
+  port = p;
+  ultimaPortaInfo = port.getInfo ? port.getInfo() : null;
+  reconectarAuto = true;
+  keepReading = true;
+  conectadoEm = Date.now(); ultimoDadoEm = null; ultimoRiscoEm = 0; riscoAnterior = '';
+  definirModo('');
+  el.btnConnect.textContent = '🔌 Desconectar';
+  mostrarStatus('✅', 'Conectado ao ESP32', 'Aguardando as primeiras leituras.', null);
+  marcarEscala('');
+  habilitarControles(true);
+  toast('ESP32 conectado.');
+
+  await lerStream();
+  if (port) await desconectar('Conexão perdida', false);
+}
+
+async function lerStream() {
+  const decoder = new TextDecoderStream();
+  streamClosed = port.readable.pipeTo(decoder.writable).catch(() => {});
+  reader = decoder.readable.getReader();
+  let buffer = '';
+  try {
+    while (keepReading) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+      const linhas = buffer.split('\n');
+      buffer = linhas.pop();
+      if (buffer.length > 2000) buffer = '';   // lixo sem quebra de linha (ex.: boot do ESP32)
+      for (const linha of linhas) tratarLinha(linha);
+    }
+  } catch (erro) {
+    console.warn('Leitura interrompida:', erro);
+  } finally {
+    try { reader.releaseLock(); } catch (e) {}
+  }
+}
+
+async function desconectar(mensagem, peloUsuario) {
+  if (desconectando) return;
+  desconectando = true;
+  keepReading = false;
+  if (peloUsuario) reconectarAuto = false;
+  try {
+    try { if (reader) await reader.cancel(); } catch (e) {}
+    try { if (streamClosed) await streamClosed; } catch (e) {}
+    try { if (port) await port.close(); } catch (e) { console.warn('Ao fechar a porta:', e); }
+  } finally {
+    reader = null; streamClosed = null; port = null;
+    desconectando = false;
+  }
+  resetarTela(mensagem || 'Aguardando conexão', peloUsuario ? 'Clique em Conectar ESP32 para escolher a porta.' : 'Se o cabo voltar, o painel reconecta sozinho. Pelo Bluetooth, clique em Conectar.');
+  if (!peloUsuario) toast('Conexão com o ESP32 perdida.', 'erro');
+}
+
+function resetarTela(label, desc) {
+  ultimoDadoEm = null; ultimaLeitura = null; ultimaIA = null; rawUltimoSegundo = null; novoDado = false; riscoAnterior = '';
+  csv = { v: 0, u: 0, n: 0 };
+  definirModo('');
+  habilitarControles(false);
+  limparProbabilidades(); limparPrevisoes(); atualizarCena(null, null, null);
+  limparNumero(el.umid); limparNumero(el.vib); el.umidRaw.textContent = 'ADC --';
+  graficoUmid.limpar(); graficoVib.limpar();
+  histRisco = []; pushHist('');
+  el.saude.textContent = 'Sensor: --'; el.saude.classList.remove('ruim');
+  el.btnConnect.textContent = '🔗 Conectar ESP32';
+  mostrarStatus('📡', label, desc, null);
+  marcarEscala('');
+}
+
+el.btnConnect.addEventListener('click', () => port ? desconectar(null, true) : conectar());
+window.addEventListener('beforeunload', () => { if (port) port.close().catch(() => {}); });
+
+// Cabo USB tirado e colocado de novo: reconecta sozinho na mesma placa (não precisa escolher a porta)
+if ('serial' in navigator) {
+  navigator.serial.addEventListener('connect', (e) => {
+    const info = e.target.getInfo ? e.target.getInfo() : {};
+    if (port || simulando || !reconectarAuto || !ultimaPortaInfo || ultimaPortaInfo.usbVendorId === undefined) return;
+    if (info.usbVendorId !== ultimaPortaInfo.usbVendorId || info.usbProductId !== ultimaPortaInfo.usbProductId) return;
+    toast('Cabo de volta. Reconectando...');
+    setTimeout(() => { if (!port) conectar(e.target); }, 1200);
+  });
+}
+
+/* ============================================================
+   PAINEL DE AJUSTES: calibração e console
+   ============================================================ */
+const linhasConsole = [];
+function logConsole(texto, classe) {
+  linhasConsole.push({ t: new Date().toLocaleTimeString('pt-BR'), texto, classe });
+  if (linhasConsole.length > 120) linhasConsole.shift();
+  if ($('painel').open) desenharConsole();
+}
+function desenharConsole() {
+  const c = $('console');
+  c.replaceChildren(...linhasConsole.map(l => { const s = document.createElement('div'); s.className = l.classe || ''; s.textContent = `${l.t}  ${l.texto}`; return s; }));
+  c.scrollTop = c.scrollHeight;
+}
+function abrirPainel() {
+  mostrarCal();
+  $('calAgora').textContent = rawUltimoSegundo !== null ? Math.round(rawUltimoSegundo) : '--';
+  desenharConsole();
+  $('painel').showModal();
+}
+function enviarDoConsole(cmd) {
+  cmd = cmd.trim().toUpperCase();
+  if (!cmd) return;
+  if (simulando) { toast('Na simulação não há ESP32 para receber comandos.', 'erro'); return; }
+  if (/^M[0-2]$/.test(cmd)) { enviarComandoMotor(Number(cmd[1])); return; }
+  if (/^[PAVC]/.test(cmd)) ultimaAcaoMotorEm = Date.now();
+  enviarLinha(cmd);
+}
+$('btnAjustes').addEventListener('click', abrirPainel);
+$('btnFecharPainel').addEventListener('click', () => $('painel').close());
+$('btnEnviarCmd').addEventListener('click', () => { enviarDoConsole($('cmdInput').value); $('cmdInput').value = ''; });
+$('cmdInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { enviarDoConsole(e.target.value); e.target.value = ''; } });
+document.querySelectorAll('[data-cmd]').forEach(b => b.addEventListener('click', () => enviarDoConsole(b.dataset.cmd)));
+
+/* ============================================================
+   TELA CHEIA, ATALHOS E CHUVA NA TELA
+   ============================================================ */
+function alternarTela() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen().catch(() => {});
+}
+$('btnTela').addEventListener('click', alternarTela);
+$('btnSom').addEventListener('click', alternarSom);
+
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  if ($('painel').open) return;
+  const t = e.target;
+  if (t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && t.type !== 'range'))) return;
+  const k = e.key.toLowerCase();
+  if (k === '0' || k === '1' || k === '2') { const b = document.querySelector(`.btn-motor[data-nivel="${k}"]`); if (b && !b.disabled) b.click(); }
+  else if (k === 'f') alternarTela();
+  else if (k === 's') alternarSom();
+  else if (k === 'c') alternarChuvaDemo();
+  else if (k === 'a') abrirPainel();
+});
+
+const camadaChuva = $('chuva');
+for (let i = 0; i < 28; i++) {
+  const gota = document.createElement('i');
+  gota.style.left = (Math.random() * 100) + '%';
+  gota.style.animationDelay = (-Math.random() * 1.2) + 's';
+  gota.style.animationDuration = (0.7 + Math.random() * 0.6) + 's';
+  camadaChuva.appendChild(gota);
+}
+
+/* ============================================================
+   MODO SIMULAÇÃO (plano B sem ESP32). Sempre sinalizado como SIMULAÇÃO.
+   Os botões controlam a vibração simulada; a umidade sobe e desce sozinha (ciclo de 2 min);
+   as probabilidades seguem a matriz de risco vibração x umidade.
+   ============================================================ */
+const sim = { timer: null, t: 0, pwm: 0, nivel: 0 };
+const SIM_PWM = PWM_PRESETS, SIM_MG = [VIB_PARADO_MG, VIB_MEDIA_MG, VIB_ALTA_MG];   // alvos do firmware (ALVO_MG)
+function simMgDePwm(pwm) { return pwm <= 0 ? SIM_MG[0] : Math.exp(interp(pwm, SIM_PWM, SIM_MG.map(Math.log))); }
+function simProbs(mg, umid) {
+  const M = [[0, 0, 1], [0, 1, 2], [1, 2, 2]];   // matriz de risco [vibração][umidade]
+  const fv = interp(Math.log(mg), SIM_MG.map(Math.log), [0, 1, 2]), fu = interp(umid, [15, 50, 85], [0, 1, 2]);
+  const i0 = Math.min(1, Math.floor(fv)), j0 = Math.min(1, Math.floor(fu)), dv = fv - i0, du = fu - j0;
+  const idx = M[i0][j0] * (1 - dv) * (1 - du) + M[i0 + 1][j0] * dv * (1 - du) + M[i0][j0 + 1] * (1 - dv) * du + M[i0 + 1][j0 + 1] * dv * du;
+  const w = [0, 1, 2].map(c => Math.exp(-((idx - c) ** 2) / 0.4)), s = w[0] + w[1] + w[2];
+  return { baixo: w[0] / s, medio: w[1] / s, alto: w[2] / s };
+}
+function passoSimulacao() {
+  sim.t++;
+  const umid = 15 + 70 * (0.5 - 0.5 * Math.cos(2 * Math.PI * sim.t / 120));
+  const mg = simMgDePwm(sim.pwm) * (1 + (Math.random() - 0.5) * 0.08);
+  const p = simProbs(mg, umid);
+  const risco = NOME_RISCO.reduce((a, b) => p[b] > p[a] ? b : a);
+  const raw = cal.seco - umid / 100 * (cal.seco - cal.molhado);   // passa pelo mesmo caminho da calibração
+  processarLeitura({ mpu_ok: true, vibracao: mg / 1000, umidade_raw: raw, falhas_pct: 0, risco, risco_confianca: p[risco], p, motor: sim.nivel, pwm: sim.pwm }, false);
+}
+function iniciarSimulacao() {
+  if (port) { toast('Desconecte o ESP32 para usar a simulação.', 'erro'); return; }
+  simulando = true; sim.t = 0; sim.pwm = 0; sim.nivel = 0;
+  conectadoEm = Date.now(); riscoAnterior = '';
+  definirModo('sim');
+  $('btnSim').setAttribute('aria-pressed', 'true');
+  habilitarControles(true);
+  marcarMotor(0, 'sim', 0);
+  passoSimulacao();
+  sim.timer = setInterval(passoSimulacao, 1000);
+  toast('Simulação ligada: nenhum dado vem do ESP32.', 'alerta');
+}
+function pararSimulacao() {
+  clearInterval(sim.timer); simulando = false;
+  $('btnSim').setAttribute('aria-pressed', 'false');
+  resetarTela('Aguardando conexão', 'Clique em Conectar ESP32 e escolha a porta USB ou a do Bluetooth.');
+}
+$('btnSim').addEventListener('click', () => simulando ? pararSimulacao() : iniciarSimulacao());
+
+mostrarCal();
+atualizarCena(null, null, null);
+</script>
+</body>
+</html>
