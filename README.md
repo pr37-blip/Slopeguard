@@ -4,7 +4,7 @@
 
 🏅 **Honra ao Mérito na categoria Recursos Naturais da PROJETE 2026** (ETE FMC, Santa Rita do Sapucaí, MG).
 
-![Equipe e SlopeGuard no estande da PROJETE 2026](imagens/estande.jpg)
+![Equipe e SlopeGuard no estande da PROJETE 2026](imagens/estande.jpeg)
 
 ---
 
@@ -49,7 +49,7 @@ O modelo aprendeu a combinar vibração e umidade conforme esta matriz:
 | Micro motor de vibração (coin) + driver com BC337 | simula vibração do terreno na maquete, em 3 níveis diferentes |
 | Maquete de madeira em plano inclinado com terra | representa a encosta |
 
-![Circuito interno e sensor capacitivo de umidade](imagens/hardware.jpg)
+![Circuito interno e sensor capacitivo de umidade](imagens/hardware.jpeg)
 
 ## Destaques técnicos
 
