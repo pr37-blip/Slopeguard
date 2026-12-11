@@ -46,17 +46,17 @@ O modelo aprendeu a combinar vibração e umidade conforme esta matriz:
 | ESP32 (30 pinos) + shield com bateria 18650 | processamento, TinyML e Bluetooth |
 | MPU6050 (I2C) | mede a vibração do terreno |
 | Sensor de umidade do solo capacitivo (GPIO35) | mede a umidade da terra |
-| Micro motor de vibração (coin) + driver com BC337 | simula vibração do terreno na maquete, em 3 níveis |
-| Maquete de madeira com terra argilosa | representa a encosta |
+| Micro motor de vibração (coin) + driver com BC337 | simula vibração do terreno na maquete, em 3 níveis diferentes |
+| "Maquete" de madeira com terra | representa a encosta |
 
 ## Destaques técnicos
 
-- **IA embarcada de verdade:** a classificação roda no microcontrolador, sem servidor e sem internet.
+- **IA embarcada de verdade:** a classificação roda no microcontrolador, sem servidor e sem internet. Modelo de TinyML feito via EdgeImpulse
 - **Vibração independente da posição do sensor:** calculada pela variância dos três eixos do acelerômetro, o que elimina a gravidade e o offset.
 - **Robustez contra ruído elétrico:** o motor corrompia a comunicação I2C. O problema foi diagnosticado pelos dados e resolvido com capacitores no hardware, I2C a 100 kHz, leitura direta dos registradores, filtros de leituras inválidas e medianas no software.
-- **Autocalibração:** a ressonância da maquete mudava de uma mesa para outra. O firmware mede a curva força × vibração e encontra sozinho a força do motor que gera cada nível, salvando o resultado na memória do ESP32.
+- **Autocalibração:** a ressonância da maquete mudava por causa do movimento. O firmware mede a curva força × vibração e encontra sozinho a força do motor que gera cada nível, salvando o resultado na memória do ESP32, fazendo com que assim, mesmo que a maquete mude de posição, ou a caixa de circuitos mude de posição, a calibração tenta achar o  nível PWM ideal para o
 - **Rejeição de batidas:** se alguém esbarra na mesa, o risco anterior é mantido até o sinal estabilizar.
-- **Dashboard offline:** um único arquivo HTML, sem bibliotecas externas, com modo de simulação para funcionar mesmo sem o ESP32.
+- **Dashboard offline:** um único arquivo HTML, sem bibliotecas externas, com modo de simulação para funcionar mesmo caso  o circuito tenha falha, para assim, podermos continuar apresentando o projeto caso tivessem imprevistos na apresentação, oque, não aconteceu.
 
 ## Estrutura do repositório
 
@@ -75,8 +75,9 @@ imagens/                             fotos do projeto
 3. Escolha o modo no topo do `SlopeGuard.ino`:
    - `MODO_COLETA 1`: envia os dados a 50 Hz para coleta no Edge Impulse (Data Forwarder);
    - `MODO_COLETA 0` + `USAR_MODELO 1`: inferência com o modelo TinyML;
-   - `MODO_COLETA 0` + `USAR_MODELO 0` + `USAR_REGRA 1`: plano B, classificação por regra.
-4. Para a inferência, é preciso treinar o próprio modelo no Edge Impulse e instalar a biblioteca Arduino exportada (ela não está incluída neste repositório). Ajuste o `#include` para o nome dela.
+   - `MODO_COLETA 0` + `USAR_MODELO 0` + `USAR_REGRA 1`: plano B, classificação por regra -- Como o modelo foi feito com poucas situações possiveis, um plano B para caso não conseguissemos treinar o modelo a tempo.
+4. Para a inferência, é preciso treinar o próprio modelo no Edge Impulse e instalar a biblioteca Arduino exportada . 
+5.  Ajuste o `#include` para o nome dela.
 
 **Dashboard**
 
@@ -86,7 +87,7 @@ Abra `dashboard/dashboard.html` no **Chrome ou Edge** (usa a Web Serial API), cl
 
 ## Resultados
 
-- O modelo foi treinado com dados reais coletados na maquete, complementados por dados sintéticos, nas 9 combinações de vibração e umidade.
+- O modelo foi treinado com dados reais coletados na maquete, complementados por dados sintéticos gerados pelo claude opus 5.5 nas 9 combinações de vibração e umidade.
 - No teste do Edge Impulse, o modelo classificou corretamente todas as amostras de teste. Rodando no ESP32, acertou os três níveis nas três zonas de umidade; os erros aparecem só nas janelas de transição, enquanto o sinal muda de um nível para outro.
 - Na feira, o sistema foi apresentado em modo de inferência, alimentado pela bateria e conectado ao dashboard.
 
