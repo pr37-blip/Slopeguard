@@ -1,0 +1,31 @@
+FIDELIDADE (vibração)      dp em 2 s (mg)   autocorr. lag-1   | umidade: dp em 2 s
+  M0 real        0.44            0.80             |  2.4
+  M0 sintético   0.46            0.81             |  2.5
+  M1 real        0.59            0.78             |  2.7
+  M1 sintético   0.62            0.80             |  2.6
+  M2 real        0.49            0.75             |  2.6
+  M2 sintético   0.52            0.75             |  2.5
+
+Batidas retiradas do TESTE: rmanha_r1t2t2 (M0 x umido): 5 s
+
+Só dados reais: 100.0% em 579 janelas REAIS de teste
+  por situação: M0xseco 100% | M0xsaturado 100% | M1xsaturado 100% | M1xseco 100% | M2xseco 100% | M2xumido 100% | M2xsaturado 100% | M0xumido 100% | M1xumido 100%
+  matriz (linha = real, coluna = previsto, ordem baixo/medio/alto): 252 0 0 ; 0 222 0 ; 0 0 105
+
+Só sintético (TSTR): 100.0% em 579 janelas REAIS de teste
+  por situação: M0xseco 100% | M0xsaturado 100% | M1xsaturado 100% | M1xseco 100% | M2xseco 100% | M2xumido 100% | M2xsaturado 100% | M0xumido 100% | M1xumido 100%
+  matriz (linha = real, coluna = previsto, ordem baixo/medio/alto): 252 0 0 ; 0 222 0 ; 0 0 105
+
+Real + sintético (o que vai para o Edge Impulse): 100.0% em 579 janelas REAIS de teste
+  por situação: M0xseco 100% | M0xsaturado 100% | M1xsaturado 100% | M1xseco 100% | M2xseco 100% | M2xumido 100% | M2xsaturado 100% | M0xumido 100% | M1xumido 100%
+  matriz (linha = real, coluna = previsto, ordem baixo/medio/alto): 252 0 0 ; 0 222 0 ; 0 0 105
+Robustez, teste real com M1 e M2 15% mais fracos: 100.0%
+Robustez, teste real com M1 e M2 15% mais fortes: 100.0%
+
+INVENTÁRIO
+  treino baixo:  46 arquivos, 25.4 min (real 445 s)
+  treino medio:  45 arquivos, 24.3 min (real 378 s)
+  treino alto :  42 arquivos, 21.1 min (real 187 s)
+  teste  baixo:   9 arquivos, 2.3 min (real 141 s)
+  teste  medio:   9 arquivos, 2.1 min (real 126 s)
+  teste  alto :   6 arquivos, 1.0 min (real 63 s)
